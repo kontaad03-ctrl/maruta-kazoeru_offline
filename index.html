@@ -3172,160 +3172,165 @@
 
       initializeApp();
 
-      async function testInference() {
-        console.log("session=", session);
 
+      // ===== 設定 =====
+      const MODEL_SIZE = 1280;
+      const USE_LETTERBOX = true; // 学習時が引き伸ばし方式なら false
+      const PAD_VALUE = 114 / 255;
+
+      let inferenceRunning = false;
+
+      function iou(a, b) {
+        const ax1 = a.x - a.w / 2, ay1 = a.y - a.h / 2;
+        const ax2 = a.x + a.w / 2, ay2 = a.y + a.h / 2;
+        const bx1 = b.x - b.w / 2, by1 = b.y - b.h / 2;
+        const bx2 = b.x + b.w / 2, by2 = b.y + b.h / 2;
+        const interW = Math.max(0, Math.min(ax2, bx2) - Math.max(ax1, bx1));
+        const interH = Math.max(0, Math.min(ay2, by2) - Math.max(ay1, by1));
+        const inter = interW * interH;
+        const union = a.w * a.h + b.w * b.h - inter;
+        return union > 0 ? inter / union : 0; // ゼロ除算対策
+      }
+
+      // 画像を MODEL_SIZE の正方形テンソルに変換し、座標を元に戻すための情報も返す
+      function preprocess(image) {
+        const S = MODEL_SIZE;
+        const iw = image.naturalWidth || image.width;
+        const ih = image.naturalHeight || image.height;
+
+        let scaleX, scaleY, padX = 0, padY = 0, dw = S, dh = S;
+        if (USE_LETTERBOX) {
+          const r = Math.min(S / iw, S / ih);
+          dw = Math.round(iw * r);
+          dh = Math.round(ih * r);
+          padX = Math.floor((S - dw) / 2);
+          padY = Math.floor((S - dh) / 2);
+          scaleX = scaleY = r;
+        } else {
+          scaleX = S / iw;
+          scaleY = S / ih;
+        }
+
+        const canvas = document.createElement("canvas");
+        canvas.width = S;
+        canvas.height = S;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        ctx.fillStyle = "rgb(114,114,114)";
+        ctx.fillRect(0, 0, S, S);
+        ctx.drawImage(image, padX, padY, dw, dh);
+
+        const px = ctx.getImageData(0, 0, S, S).data;
+        const area = S * S;
+        const data = new Float32Array(3 * area);
+        for (let p = 0, i = 0; p < area; p++, i += 4) {
+          data[p] = px[i] / 255;
+          data[p + area] = px[i + 1] / 255;
+          data[p + 2 * area] = px[i + 2] / 255;
+        }
+
+        return {
+          tensor: new ort.Tensor("float32", data, [1, 3, S, S]),
+          // モデル上の座標 → 元画像の座標
+          toReal: (x, y) => ({ x: (x - padX) / scaleX, y: (y - padY) / scaleY }),
+          imgW: iw,
+          imgH: ih,
+        };
+      }
+
+      async function testInference() {
+        if (inferenceRunning) return; // 連打対策
         if (!session) {
           alert("AIモデル読込中です。ちょっと待ってね！");
           return;
         }
-
         if (!img.src) {
           alert("先に画像を選択してください");
           return;
         }
 
-        pts = [];
-        photos[current].pts = [];
+        // 手動マーカーがある場合は確認する
+        if (photos[current].pts && photos[current].pts.length > 0) {
+          if (!confirm(`現在のマーカー${photos[current].pts.length}個を消して自動検出しますか？`)) return;
+        }
 
+        const backupPts = photos[current].pts ? [...photos[current].pts] : [];
+        inferenceRunning = true;
         showMsg("🤖 AI解析中...", 0);
 
-        const canvas = document.createElement("canvas");
+        try {
+          // 「解析中」の表示を先に描画させる
+          await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
-        canvas.width = 1280;
-        canvas.height = 1280;
+          const pre = preprocess(img);
+          const inputName = session.inputNames[0];
+          const results = await session.run({ [inputName]: pre.tensor });
+          window.lastResults = results;
 
-        const ctx = canvas.getContext("2d");
+          const out = results[session.outputNames[0]];
+          // 出力の形: [1, 4 + クラス数, N]
+          const [, C, N] = out.dims;
+          if (!N || C < 5) throw new Error(`想定外の出力形状: ${out.dims}`);
+          const d = out.data;
 
-        ctx.drawImage(img, 0, 0, 1280, 1280);
+          const th = confThreshold.value / 100;
+          const tempPts = [];
 
-        const imageData = ctx.getImageData(0, 0, 1280, 1280);
+          for (let i = 0; i < N; i++) {
+            // クラスが複数あっても最大スコアを使う
+            let conf = 0;
+            for (let c = 4; c < C; c++) {
+              const v = d[i + N * c];
+              if (v > conf) conf = v;
+            }
+            if (conf < th) continue;
 
-        const data = new Float32Array(1 * 3 * 1280 * 1280);
+            const cand = { x: d[i], y: d[i + N], w: d[i + N * 2], h: d[i + N * 3], conf };
+            const real = pre.toReal(cand.x, cand.y);
 
-        let p = 0;
+            // 余白部分の検出は捨てる
+            if (real.x < 0 || real.y < 0 || real.x > pre.imgW || real.y > pre.imgH) continue;
 
-        for (let i = 0; i < imageData.data.length; i += 4) {
-          data[p] = imageData.data[i] / 255;
-          data[p + 1280 * 1280] = imageData.data[i + 1] / 255;
-          data[p + 2 * 1280 * 1280] = imageData.data[i + 2] / 255;
-
-          p++;
-        }
-
-        const tensor = new ort.Tensor("float32", data, [1, 3, 1280, 1280]);
-
-        console.log("run直前");
-
-        const results = await session.run({
-          images: tensor,
-        });
-
-        window.lastResults = results;
-
-        console.log(results);
-
-        const d = results.output0.data;
-        const N = 33600;
-
-        let tempPts = [];
-
-        for (let i = 0; i < N; i++) {
-          const conf = d[i + N * 4];
-
-          if (conf >= confThreshold.value / 100) {
-            const candidate = {
-              x: d[i],
-              y: d[i + N],
-              w: d[i + N * 2],
-              h: d[i + N * 3],
-              conf,
-            };
-            const scaleX = img.width / 1280;
-            const scaleY = img.height / 1280;
-            const realX = candidate.x * scaleX;
-            const realY = candidate.y * scaleY;
-
-            // 矩形除外判定
-            const insideRect = excludeRects.some(
-              (r) =>
-                realX >= r.x &&
-                realX <= r.x + r.w &&
-                realY >= r.y &&
-                realY <= r.y + r.h,
+            const inRect = excludeRects.some(
+              (r) => real.x >= r.x && real.x <= r.x + r.w && real.y >= r.y && real.y <= r.y + r.h,
             );
-
-            // ポリゴン除外判定
-            const insidePolygon = excludePolygons.some((poly) =>
-              pointInPolygon(
-                {
-                  x: realX,
-                  y: realY,
-                },
-                poly,
-              ),
-            );
-
-            if (!insideRect && !insidePolygon) {
-              tempPts.push(candidate);
+            const inPoly = excludePolygons.some((poly) => pointInPolygon(real, poly));
+            if (!inRect && !inPoly) {
+              cand.realX = real.x;
+              cand.realY = real.y;
+              tempPts.push(cand);
             }
           }
-        }
-        function iou(a, b) {
-          const ax1 = a.x - a.w / 2;
-          const ay1 = a.y - a.h / 2;
-          const ax2 = a.x + a.w / 2;
-          const ay2 = a.y + a.h / 2;
 
-          const bx1 = b.x - b.w / 2;
-          const by1 = b.y - b.h / 2;
-          const bx2 = b.x + b.w / 2;
-          const by2 = b.y + b.h / 2;
-
-          const interX1 = Math.max(ax1, bx1);
-          const interY1 = Math.max(ay1, by1);
-          const interX2 = Math.min(ax2, bx2);
-          const interY2 = Math.min(ay2, by2);
-
-          const interW = Math.max(0, interX2 - interX1);
-          const interH = Math.max(0, interY2 - interY1);
-
-          const interArea = interW * interH;
-
-          const areaA = a.w * a.h;
-          const areaB = b.w * b.h;
-
-          return interArea / (areaA + areaB - interArea);
-        }
-        let nmsPts = [...tempPts].sort((a, b) => b.conf - a.conf);
-
-        let finalPts = [];
-
-        while (nmsPts.length) {
-          const best = nmsPts.shift();
-
-          finalPts.push(best);
-
+          // NMS（重なった検出を1つにまとめる）
           const overlap = nms.value / 100;
+          let rest = tempPts.sort((a, b) => b.conf - a.conf);
+          const finalPts = [];
+          while (rest.length) {
+            const best = rest.shift();
+            finalPts.push(best);
+            rest = rest.filter((p) => iou(best, p) < overlap);
+          }
 
-          nmsPts = nmsPts.filter((p) => iou(best, p) < overlap);
+          pts = finalPts.map((p) => ({
+            x: p.realX,
+            y: p.realY,
+            size: +msize.value,
+            fill: fillColor,
+            border: borderColor,
+          }));
+          photos[current].pts = pts;
+          draw();
+          showMsg(`✅ ${pts.length}本検出`);
+        } catch (e) {
+          console.error("❌ 推論失敗", e);
+          // 失敗したら元のマーカーに戻す
+          pts = backupPts;
+          photos[current].pts = backupPts;
+          draw();
+          showMsg(`❌ 自動検出に失敗しました: ${e.message || e}`);
+        } finally {
+          inferenceRunning = false;
         }
-        const scaleX = img.width / 1280;
-        const scaleY = img.height / 1280;
-
-        pts = finalPts.map((p) => ({
-          x: p.x * scaleX,
-          y: p.y * scaleY,
-          size: +msize.value,
-          fill: fillColor,
-          border: borderColor,
-        }));
-
-        photos[current].pts = pts;
-
-        draw();
-
-        showMsg(`✅ ${pts.length}本検出`);
       }
     </script>
     <script>
