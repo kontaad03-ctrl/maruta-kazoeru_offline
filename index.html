@@ -627,6 +627,10 @@
 
       <hr />
 
+      <button onclick="exportTrainingData()">🎓 学習データ出力</button>
+
+      <hr />
+
       <button onclick="closeMobileSettings()">閉じる</button>
     </div>
 
@@ -657,6 +661,7 @@
         📂プロジェクト読込
       </button>
       <button onclick="exportCSV()">CSV保存</button>
+      <button onclick="exportTrainingData()">🎓 学習データ出力</button>
       <button onclick="saveProject()">💾プロジェクト保存</button>
       <button onclick="undoLast()">↩ 元に戻す</button>
       <button onclick="clearCurrent()">🚮 マーカーを全削除</button>
@@ -1979,6 +1984,8 @@
           fill: fillColor,
 
           border: borderColor,
+
+          source: "manual",
         });
 
         selected = pts.length - 1;
@@ -2665,6 +2672,192 @@
         });
         await saveBlob(blob, "log_count.csv");
         showMsg("CSV保存が完了しました。");
+      }
+      /*
+       * 手修正済みマーカーをYOLO形式の学習データとして書き出す。
+       * 外部ライブラリなしでZIP（無圧縮）を作る。
+       */
+      const crcTable = (() => {
+        const table = new Uint32Array(256);
+        for (let n = 0; n < 256; n++) {
+          let c = n;
+          for (let k = 0; k < 8; k++)
+            c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+          table[n] = c >>> 0;
+        }
+        return table;
+      })();
+      function crc32(bytes) {
+        let crc = 0xffffffff;
+        for (let i = 0; i < bytes.length; i++)
+          crc = crcTable[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+        return (crc ^ 0xffffffff) >>> 0;
+      }
+      function createZipBlob(files) {
+        const encoder = new TextEncoder();
+        const chunks = [];
+        const central = [];
+        let offset = 0;
+        for (const file of files) {
+          const nameBytes = encoder.encode(file.name);
+          const data =
+            file.data instanceof Uint8Array
+              ? file.data
+              : encoder.encode(file.data);
+          const crc = crc32(data);
+          const local = new DataView(new ArrayBuffer(30));
+          local.setUint32(0, 0x04034b50, true);
+          local.setUint16(4, 20, true);
+          local.setUint16(6, 0x0800, true); // UTF-8ファイル名
+          local.setUint16(8, 0, true); // 無圧縮
+          local.setUint32(14, crc, true);
+          local.setUint32(18, data.length, true);
+          local.setUint32(22, data.length, true);
+          local.setUint16(26, nameBytes.length, true);
+          chunks.push(new Uint8Array(local.buffer), nameBytes, data);
+
+          const dir = new DataView(new ArrayBuffer(46));
+          dir.setUint32(0, 0x02014b50, true);
+          dir.setUint16(4, 20, true);
+          dir.setUint16(6, 20, true);
+          dir.setUint16(8, 0x0800, true);
+          dir.setUint16(10, 0, true);
+          dir.setUint32(16, crc, true);
+          dir.setUint32(20, data.length, true);
+          dir.setUint32(24, data.length, true);
+          dir.setUint16(28, nameBytes.length, true);
+          dir.setUint32(42, offset, true);
+          central.push(new Uint8Array(dir.buffer), nameBytes);
+          offset += 30 + nameBytes.length + data.length;
+        }
+        const centralSize = central.reduce((sum, c) => sum + c.length, 0);
+        const end = new DataView(new ArrayBuffer(22));
+        end.setUint32(0, 0x06054b50, true);
+        end.setUint16(8, files.length, true);
+        end.setUint16(10, files.length, true);
+        end.setUint32(12, centralSize, true);
+        end.setUint32(16, offset, true);
+        return new Blob([...chunks, ...central, new Uint8Array(end.buffer)], {
+          type: "application/zip",
+        });
+      }
+      function estimateBoxSize(photo, point) {
+        if (point.boxW && point.boxH)
+          return { w: point.boxW, h: point.boxH };
+        const known = photo.pts.filter((p) => p.boxW && p.boxH);
+        if (known.length) {
+          const sortedW = known.map((p) => p.boxW).sort((a, b) => a - b);
+          const sortedH = known.map((p) => p.boxH).sort((a, b) => a - b);
+          const mid = Math.floor(known.length / 2);
+          return { w: sortedW[mid], h: sortedH[mid] };
+        }
+        let nearest = Infinity;
+        for (const p of photo.pts) {
+          if (p === point) continue;
+          nearest = Math.min(
+            nearest,
+            Math.hypot(p.x - point.x, p.y - point.y),
+          );
+        }
+        const d =
+          nearest === Infinity
+            ? Math.min(photo.img.width, photo.img.height) * 0.08
+            : nearest * 0.9;
+        return { w: d, h: d };
+      }
+      async function exportTrainingData() {
+        if (photos.length === 0) {
+          alert("先に写真を読み込んでください");
+          return;
+        }
+        if (
+          !confirm(
+            "現在のマーカーを正解として、YOLO形式の学習データ（ZIP）を書き出します。\n" +
+              "手修正が終わった写真だけが入っている状態で実行してください。",
+          )
+        )
+          return;
+        const files = [];
+        let totalLabels = 0;
+        const usedNames = new Set();
+        for (let i = 0; i < photos.length; i++) {
+          const photo = photos[i];
+          const canvas = document.createElement("canvas");
+          canvas.width = photo.img.width;
+          canvas.height = photo.img.height;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(photo.img, 0, 0);
+          /*
+           * 除外範囲の中の丸太は数えていないので、そのまま学習させると
+           * 「丸太があるのに背景」と教えてしまう。灰色で塗りつぶす。
+           */
+          ctx.fillStyle = "#727272";
+          for (const r of photo.excludeRects || [])
+            ctx.fillRect(r.x, r.y, r.w, r.h);
+          for (const poly of photo.excludePolygons || []) {
+            if (!poly.length) continue;
+            ctx.beginPath();
+            ctx.moveTo(poly[0].x, poly[0].y);
+            for (const v of poly.slice(1)) ctx.lineTo(v.x, v.y);
+            ctx.closePath();
+            ctx.fill();
+          }
+          const jpegBlob = await new Promise((resolve) =>
+            canvas.toBlob(resolve, "image/jpeg", 0.92),
+          );
+          const jpegBytes = new Uint8Array(await jpegBlob.arrayBuffer());
+
+          let base = (photo.name || `photo_${i + 1}`)
+            .replace(/\.[^.]+$/, "")
+            .replace(/[^\w\-]+/g, "_");
+          if (!base) base = `photo_${i + 1}`;
+          let unique = base;
+          let suffix = 2;
+          while (usedNames.has(unique)) unique = `${base}_${suffix++}`;
+          usedNames.add(unique);
+
+          const lines = photo.pts.map((p) => {
+            const box = estimateBoxSize(photo, p);
+            const cx = Math.min(1, Math.max(0, p.x / photo.img.width));
+            const cy = Math.min(1, Math.max(0, p.y / photo.img.height));
+            const w = Math.min(0.5, Math.max(0.005, box.w / photo.img.width));
+            const h = Math.min(
+              0.5,
+              Math.max(0.005, box.h / photo.img.height),
+            );
+            return `0 ${cx.toFixed(6)} ${cy.toFixed(6)} ${w.toFixed(6)} ${h.toFixed(6)}`;
+          });
+          totalLabels += lines.length;
+          files.push({ name: `images/train/${unique}.jpg`, data: jpegBytes });
+          files.push({
+            name: `labels/train/${unique}.txt`,
+            data: lines.join("\n") + (lines.length ? "\n" : ""),
+          });
+        }
+        files.push({
+          name: "data.yaml",
+          data:
+            "path: .\n" +
+            "train: images/train\n" +
+            "val: images/train\n" +
+            "names:\n" +
+            "  0: Log-Counter\n",
+        });
+        files.push({
+          name: "README.txt",
+          data:
+            "マルタ・カゾエール 学習データ\n" +
+            `写真: ${photos.length}枚 / ラベル: ${totalLabels}件\n` +
+            `書き出し日時: ${new Date().toLocaleString("ja-JP")}\n\n` +
+            "YOLO形式（class cx cy w h、正規化座標）。クラス0 = Log-Counter。\n" +
+            "除外範囲は灰色で塗りつぶしてあります。\n" +
+            "手動追加マーカーのボックスサイズは、自動検出マーカーの中央値から推定しています。\n" +
+            "data.yamlのvalは仮にtrainと同じです。学習前に検証用を分けてください。\n",
+        });
+        await saveBlob(createZipBlob(files), "maruta_training_data.zip");
+        showMsg(
+          `✅ 学習データを書き出しました（${photos.length}枚 / ${totalLabels}件）`,
+        );
       }
       function undoLast() {
         if (history.length === 0) {
