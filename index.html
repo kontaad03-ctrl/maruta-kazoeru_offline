@@ -955,13 +955,13 @@
           写真上を動かさずに1回タップすると、マーカーを追加できます。
           <br />
 
-          削除したいマーカーを長押しすると、マーカーを削除できます。
+          マーカーを長押しすると移動できます。マーカーがオレンジになったら、そのまま指を動かして、離すと確定します。
           <br />
 
-          1本指を動かした場合は、マーカー追加ではなくページのスクロールになります。
+          マーカーを2回続けてタップすると削除できます。
           <br />
 
-          スマホ版ではマーカーの移動はできません。
+          長押しする前に1本指を動かした場合は、マーカー移動ではなくページのスクロールになります。
         </div>
 
         <div class="mobileHelpSection">
@@ -1209,6 +1209,16 @@
       let singleTouchStartX = 0;
       let singleTouchStartY = 0;
       let singleTouchScrolled = false;
+
+      // スマホのマーカー長押し移動
+      let touchDragTimer = null;
+      let touchDragIdx = -1;
+      let touchDragMoved = false;
+      let touchStartTime = 0;
+      let touchStartMarkerIdx = -1;
+      let lastMarkerTapTime = 0;
+      let lastMarkerTapIdx = -1;
+      let suppressContextMenuUntil = 0;
 
       const MAX_PROJECTS = 30;
 
@@ -1834,6 +1844,36 @@
         });
         return { idx, dist: b };
       }
+      function touchImagePosition(touch) {
+        const rect = cv.getBoundingClientRect();
+        const canvasX =
+          (touch.clientX - rect.left) * (cv.width / rect.width);
+        const canvasY =
+          (touch.clientY - rect.top) * (cv.height / rect.height);
+        return {
+          x: (canvasX - CANVAS_LEFT_PADDING - viewOffsetX) / scale,
+          y: (canvasY - viewOffsetY) / scale,
+        };
+      }
+      function markerIndexAtTouch(touch) {
+        if (!pts.length) return -1;
+        const n = nearest(touchImagePosition(touch));
+        if (n.idx < 0) return -1;
+        const rect = cv.getBoundingClientRect();
+        const displayScale = (rect.width / cv.width) * scale;
+        // 指で押しやすいよう、画面上で半径30px以上を当たり判定にする
+        const radius = Math.max(
+          pts[n.idx].size * 1.8,
+          displayScale > 0 ? 30 / displayScale : 30,
+        );
+        return n.dist <= radius * radius ? n.idx : -1;
+      }
+      function cancelTouchDragTimer() {
+        if (touchDragTimer !== null) {
+          clearTimeout(touchDragTimer);
+          touchDragTimer = null;
+        }
+      }
       function pointInPolygon(point, polygon) {
         let inside = false;
         for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
@@ -1989,6 +2029,14 @@
       };
       cv.oncontextmenu = (e) => {
         e.preventDefault();
+        // スマホでは長押しをマーカー移動に使うため、通常モードでは
+        // 長押しによる削除（contextmenu）を無効にする。削除はダブルタップ。
+        if (isMobile && !polygonMode && !excludeMode) {
+          return;
+        }
+        if (Date.now() < suppressContextMenuUntil) {
+          return;
+        }
         const p = pos(e);
         if (polygonMode) {
           for (let i = excludePolygons.length - 1; i >= 0; i--) {
@@ -2045,6 +2093,37 @@
             singleTouchStartY = event.touches[0].clientY;
 
             singleTouchScrolled = false;
+            touchStartTime = Date.now();
+            touchStartMarkerIdx = -1;
+            touchDragMoved = false;
+
+            if (
+              isMobile &&
+              photos.length &&
+              !polygonMode &&
+              !excludeMode
+            ) {
+              const idx = markerIndexAtTouch(event.touches[0]);
+              touchStartMarkerIdx = idx;
+
+              if (idx >= 0) {
+                suppressContextMenuUntil = Date.now() + 1200;
+                cancelTouchDragTimer();
+                touchDragTimer = setTimeout(() => {
+                  touchDragTimer = null;
+                  if (singleTouchScrolled || pinchActive) return;
+                  touchDragIdx = idx;
+                  selected = idx;
+                  touchDragMoved = false;
+                  history.push(JSON.stringify(pts));
+                  suppressContextMenuUntil = Date.now() + 1200;
+                  ignoreMouseUntil = Date.now() + 700;
+                  if (navigator.vibrate) navigator.vibrate(30);
+                  showMsg("✋ マーカー移動中：指を動かして、離すと確定");
+                  draw();
+                }, 350);
+              }
+            }
 
             return;
           }
@@ -2059,6 +2138,7 @@
           event.preventDefault();
 
           clearTimeout(holdTimer);
+          cancelTouchDragTimer();
 
           pinchActive = true;
           pinchStartScale = scale;
@@ -2095,6 +2175,24 @@
            * preventDefaultしない。
            */
           if (event.touches.length === 1) {
+            if (touchDragIdx >= 0) {
+              event.preventDefault();
+              const p = touchImagePosition(event.touches[0]);
+              pts[touchDragIdx].x = Math.max(
+                0,
+                Math.min(img.width, p.x),
+              );
+              pts[touchDragIdx].y = Math.max(
+                0,
+                Math.min(img.height, p.y),
+              );
+              touchDragMoved = true;
+              ignoreMouseUntil = Date.now() + 700;
+              suppressContextMenuUntil = Date.now() + 700;
+              draw();
+              return;
+            }
+
             const deltaX = event.touches[0].clientX - singleTouchStartX;
 
             const deltaY = event.touches[0].clientY - singleTouchStartY;
@@ -2109,6 +2207,7 @@
               ignoreMouseUntil = Date.now() + 500;
 
               clearTimeout(holdTimer);
+              cancelTouchDragTimer();
             }
 
             return;
@@ -2157,6 +2256,70 @@
       );
 
       function finishPinchZoom(event) {
+        if (event.touches.length === 0) {
+          cancelTouchDragTimer();
+
+          if (touchDragIdx >= 0) {
+            event.preventDefault();
+            // 動かさずに離した場合は、移動前の履歴を残さない
+            if (!touchDragMoved) history.pop();
+            touchDragIdx = -1;
+            touchStartMarkerIdx = -1;
+            lastMarkerTapIdx = -1;
+            ignoreMouseUntil = Date.now() + 700;
+            suppressContextMenuUntil = Date.now() + 700;
+            singleTouchScrolled = false;
+            showMsg(
+              touchDragMoved
+                ? "✅ マーカーを移動しました"
+                : "マーカーを選択しました",
+            );
+            draw();
+            return;
+          }
+
+          /*
+           * マーカーの短いタップは選択、続けて2回目のタップは削除。
+           * 空き場所のタップは従来どおり疑似マウスイベントで追加する。
+           */
+          if (
+            event.type === "touchend" &&
+            isMobile &&
+            !pinchActive &&
+            !singleTouchScrolled &&
+            !polygonMode &&
+            !excludeMode &&
+            touchStartMarkerIdx >= 0 &&
+            Date.now() - touchStartTime < 350
+          ) {
+            event.preventDefault();
+            ignoreMouseUntil = Date.now() + 700;
+            suppressContextMenuUntil = Date.now() + 700;
+            const idx = touchStartMarkerIdx;
+            const now = Date.now();
+            touchStartMarkerIdx = -1;
+
+            if (idx === lastMarkerTapIdx && now - lastMarkerTapTime < 600) {
+              history.push(JSON.stringify(pts));
+              pts.splice(idx, 1);
+              selected = -1;
+              lastMarkerTapIdx = -1;
+              lastMarkerTapTime = 0;
+              showMsg("🗑 マーカーを削除しました");
+            } else {
+              selected = idx;
+              lastMarkerTapIdx = idx;
+              lastMarkerTapTime = now;
+              showMsg(
+                "マーカー選択中：長押しで移動、もう一度タップで削除",
+                2500,
+              );
+            }
+            draw();
+            return;
+          }
+        }
+
         /*
          * 1本指のスクロール終了。
          */
