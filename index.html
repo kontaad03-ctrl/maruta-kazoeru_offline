@@ -3492,7 +3492,16 @@
         while (rest.length) {
           const best = rest.shift();
           kept.push(best);
-          rest = rest.filter((p) => iou(best, p) < overlap);
+          rest = rest.filter((p) => {
+            if (iou(best, p) >= overlap) return false;
+            // ボックスがずれていても、中心が近ければ同じ木口とみなす
+            const minDiameter = Math.min(
+              (best.w + best.h) / 2,
+              (p.w + p.h) / 2,
+            );
+            const centerDist = Math.hypot(p.x - best.x, p.y - best.y);
+            return centerDist >= minDiameter * 0.45;
+          });
         }
         return kept;
       }
@@ -3544,15 +3553,17 @@
         const x2 = percentile(xs, 0.98);
         const y1 = percentile(ys, 0.02);
         const y2 = percentile(ys, 0.98);
-        const marginX = Math.max(diameter * 1.5, (x2 - x1) * 0.1);
-        const marginY = Math.max(diameter * 1.5, (y2 - y1) * 0.12);
+        const marginX = Math.max(diameter * 1.0, (x2 - x1) * 0.06);
+        // 上側は空や枝への誤検出を避けるため余白を小さくする
+        const marginTop = Math.max(diameter * 0.6, (y2 - y1) * 0.04);
+        const marginBottom = Math.max(diameter * 1.0, (y2 - y1) * 0.08);
 
         const roi = {
           x: Math.max(0, x1 - marginX),
-          y: Math.max(0, y1 - marginY),
+          y: Math.max(0, y1 - marginTop),
         };
         roi.w = Math.min(imgW, x2 + marginX) - roi.x;
-        roi.h = Math.min(imgH, y2 + marginY) - roi.y;
+        roi.h = Math.min(imgH, y2 + marginBottom) - roi.y;
 
         if (roi.w < diameter * 3 || roi.h < diameter * 3) return null;
         if (roi.w >= imgW * 0.94 && roi.h >= imgH * 0.94) return null;
@@ -3563,6 +3574,30 @@
        * 横長のROIは、重なりを持たせた左右2枚に分ける。
        * 1枚あたりの木口が大きく写るので、小さい木口の見落としを減らす狙い。
        */
+      /*
+       * 拡大推論では枝や空にも反応しやすくなるため、
+       * 全体推論にもあった検出・信頼度が高い検出・周りに仲間が多い検出
+       * のいずれかを満たすものだけ残す。
+       */
+      function filterRoiDetections(roiPts, firstPts) {
+        if (roiPts.length < 8) return roiPts;
+        const diameter =
+          median(roiPts.map((p) => (p.w + p.h) / 2)) || 1;
+        return roiPts.filter((p) => {
+          if (p.conf >= 0.4) return true;
+          const matchedFirst = firstPts.some(
+            (q) => Math.hypot(q.x - p.x, q.y - p.y) <= diameter * 0.7,
+          );
+          if (matchedFirst) return true;
+          const neighbors = roiPts.filter(
+            (q) =>
+              q !== p &&
+              Math.hypot(q.x - p.x, q.y - p.y) <= diameter * 2.2,
+          ).length;
+          return neighbors >= 4;
+        });
+      }
+
       function splitRoi(roi) {
         if (roi.w / roi.h < 1.2) return [roi];
         const tileW = roi.w * 0.58;
@@ -3622,7 +3657,10 @@
                 );
                 roiCandidates.push(...(await runDetection(tiles[t])));
               }
-              const roiPts = applyNms(roiCandidates);
+              const roiPts = filterRoiDetections(
+                applyNms(roiCandidates),
+                firstPts,
+              );
 
               /*
                * 拡大推論が極端に少ない場合は、見た目の変化で
