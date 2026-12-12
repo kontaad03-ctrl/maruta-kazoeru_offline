@@ -2765,6 +2765,35 @@
             : nearest * 0.9;
         return { w: d, h: d };
       }
+      /*
+       * 学習データに混ざると困る「浮いたマーカー」を探す。
+       * 丸太の山から上下に大きく外れたものと、周りに仲間がほぼいないもの。
+       * 本物の端の丸太も拾う可能性があるため、自動削除はせず確認を出す。
+       */
+      function findSuspiciousMarkers(photo) {
+        const suspicious = new Set();
+        if (photo.pts.length < 20) return suspicious;
+        const diameters = photo.pts.map((p) => {
+          const box = estimateBoxSize(photo, p);
+          return (box.w + box.h) / 2;
+        });
+        const sortedD = [...diameters].sort((a, b) => a - b);
+        const medianD = sortedD[Math.floor(sortedD.length / 2)] || 1;
+        const ys = photo.pts.map((p) => p.y).sort((a, b) => a - b);
+        const yLow = ys[Math.round(0.05 * (ys.length - 1))];
+        const yHigh = ys[Math.round(0.95 * (ys.length - 1))];
+        photo.pts.forEach((p, i) => {
+          if (p.y < yLow - medianD * 0.85 || p.y > yHigh + medianD * 0.85)
+            suspicious.add(i);
+          const neighbors = photo.pts.filter(
+            (q, j) =>
+              j !== i &&
+              Math.hypot(q.x - p.x, q.y - p.y) <= diameters[i] * 2.5,
+          ).length;
+          if (neighbors <= 1) suspicious.add(i);
+        });
+        return suspicious;
+      }
       async function exportTrainingData() {
         if (photos.length === 0) {
           alert("先に写真を読み込んでください");
@@ -2777,8 +2806,25 @@
           )
         )
           return;
+        const suspiciousByPhoto = photos.map((photo) =>
+          findSuspiciousMarkers(photo),
+        );
+        const suspiciousTotal = suspiciousByPhoto.reduce(
+          (sum, set) => sum + set.size,
+          0,
+        );
+        let excludeSuspicious = false;
+        if (suspiciousTotal > 0) {
+          excludeSuspicious = confirm(
+            `丸太の山から外れた位置にあるマーカーが${suspiciousTotal}件あります。\n` +
+              "地面や空への誤マーカーの可能性があります。\n\n" +
+              "OK：学習データから除外する（マーカー自体は消えません）\n" +
+              "キャンセル：全部含める",
+          );
+        }
         const files = [];
         let totalLabels = 0;
+        let excludedLabels = 0;
         const usedNames = new Set();
         for (let i = 0; i < photos.length; i++) {
           const photo = photos[i];
@@ -2816,7 +2862,12 @@
           while (usedNames.has(unique)) unique = `${base}_${suffix++}`;
           usedNames.add(unique);
 
-          const lines = photo.pts.map((p) => {
+          const exportPts = photo.pts.filter(
+            (p, idx) =>
+              !(excludeSuspicious && suspiciousByPhoto[i].has(idx)),
+          );
+          excludedLabels += photo.pts.length - exportPts.length;
+          const lines = exportPts.map((p) => {
             const box = estimateBoxSize(photo, p);
             const cx = Math.min(1, Math.max(0, p.x / photo.img.width));
             const cy = Math.min(1, Math.max(0, p.y / photo.img.height));
@@ -2852,7 +2903,10 @@
             "YOLO形式（class cx cy w h、正規化座標）。クラス0 = Log-Counter。\n" +
             "除外範囲は灰色で塗りつぶしてあります。\n" +
             "手動追加マーカーのボックスサイズは、自動検出マーカーの中央値から推定しています。\n" +
-            "data.yamlのvalは仮にtrainと同じです。学習前に検証用を分けてください。\n",
+            "data.yamlのvalは仮にtrainと同じです。学習前に検証用を分けてください。\n" +
+            (excludedLabels
+              ? `山から外れた疑わしいマーカー${excludedLabels}件を除外しました。\n`
+              : ""),
         });
         await saveBlob(createZipBlob(files), "maruta_training_data.zip");
         showMsg(
