@@ -631,6 +631,10 @@
 
       <hr />
 
+      <button onclick="openAutoSendSettings()">📤 学習データ自動送信</button>
+
+      <hr />
+
       <button onclick="closeMobileSettings()">閉じる</button>
     </div>
 
@@ -662,6 +666,7 @@
       </button>
       <button onclick="exportCSV()">CSV保存</button>
       <button onclick="exportTrainingData()">🎓 学習データ出力</button>
+      <button onclick="openAutoSendSettings()">📤自動送信設定</button>
       <button onclick="saveProject()">💾プロジェクト保存</button>
       <button onclick="undoLast()">↩ 元に戻す</button>
       <button onclick="clearCurrent()">🚮 マーカーを全削除</button>
@@ -2592,6 +2597,8 @@
           }
 
           showMsg("✅ プロジェクト保存完了");
+
+          await enqueueTrainingDataForAutoSend();
         } catch (error) {
           console.error("❌ プロジェクト保存失敗", error);
 
@@ -2794,18 +2801,22 @@
         });
         return suspicious;
       }
-      async function exportTrainingData() {
-        if (photos.length === 0) {
-          alert("先に写真を読み込んでください");
-          return;
-        }
+      /*
+       * 学習データZIPを作る共通処理。
+       * maxLongSide を指定すると画像をその長辺まで縮小する（自動送信用）。
+       * ラベルは正規化座標なので縮小してもそのまま使える。
+       * キャンセルされたら null を返す。
+       */
+      async function buildTrainingDataZip({ maxLongSide = Infinity, askFirst = true } = {}) {
+        if (photos.length === 0) return null;
         if (
+          askFirst &&
           !confirm(
             "現在のマーカーを正解として、YOLO形式の学習データ（ZIP）を書き出します。\n" +
               "手修正が終わった写真だけが入っている状態で実行してください。",
           )
         )
-          return;
+          return null;
         const suspiciousByPhoto = photos.map((photo) =>
           findSuspiciousMarkers(photo),
         );
@@ -2828,23 +2839,27 @@
         const usedNames = new Set();
         for (let i = 0; i < photos.length; i++) {
           const photo = photos[i];
+          const scale = Math.min(
+            1,
+            maxLongSide / Math.max(photo.img.width, photo.img.height),
+          );
           const canvas = document.createElement("canvas");
-          canvas.width = photo.img.width;
-          canvas.height = photo.img.height;
+          canvas.width = Math.max(1, Math.round(photo.img.width * scale));
+          canvas.height = Math.max(1, Math.round(photo.img.height * scale));
           const ctx = canvas.getContext("2d");
-          ctx.drawImage(photo.img, 0, 0);
+          ctx.drawImage(photo.img, 0, 0, canvas.width, canvas.height);
           /*
            * 除外範囲の中の丸太は数えていないので、そのまま学習させると
            * 「丸太があるのに背景」と教えてしまう。灰色で塗りつぶす。
            */
           ctx.fillStyle = "#727272";
           for (const r of photo.excludeRects || [])
-            ctx.fillRect(r.x, r.y, r.w, r.h);
+            ctx.fillRect(r.x * scale, r.y * scale, r.w * scale, r.h * scale);
           for (const poly of photo.excludePolygons || []) {
             if (!poly.length) continue;
             ctx.beginPath();
-            ctx.moveTo(poly[0].x, poly[0].y);
-            for (const v of poly.slice(1)) ctx.lineTo(v.x, v.y);
+            ctx.moveTo(poly[0].x * scale, poly[0].y * scale);
+            for (const v of poly.slice(1)) ctx.lineTo(v.x * scale, v.y * scale);
             ctx.closePath();
             ctx.fill();
           }
@@ -2908,11 +2923,267 @@
               ? `山から外れた疑わしいマーカー${excludedLabels}件を除外しました。\n`
               : ""),
         });
-        await saveBlob(createZipBlob(files), "maruta_training_data.zip");
+        return {
+          blob: createZipBlob(files),
+          photoCount: photos.length,
+          totalLabels,
+          excludedLabels,
+        };
+      }
+      async function exportTrainingData() {
+        if (photos.length === 0) {
+          alert("先に写真を読み込んでください");
+          return;
+        }
+        const result = await buildTrainingDataZip();
+        if (!result) return;
+        await saveBlob(result.blob, "maruta_training_data.zip");
         showMsg(
-          `✅ 学習データを書き出しました（${photos.length}枚 / ${totalLabels}件）`,
+          `✅ 学習データを書き出しました（${result.photoCount}枚 / ${result.totalLabels}件）`,
         );
       }
+
+      /*
+       * ===== 学習データ自動送信 =====
+       * プロジェクト保存時に学習データZIP（長辺1600px）をIndexedDBの
+       * 送信キューへ入れ、オンラインになったらGitHub Contents APIで
+       * 非公開リポジトリ maruta-kazoeru-data の inbox/ へ送る。
+       * トークンは設定画面で入力し、この端末のlocalStorageにだけ保存する。
+       */
+      const AUTO_SEND_REPO = "kontaad03-ctrl/maruta-kazoeru-data";
+      const AUTO_SEND_MAX_LONG_SIDE = 1600;
+      let sendQueueFlushing = false;
+
+      function autoSendEnabled() {
+        return localStorage.getItem("omc_auto_send_enabled") === "1";
+      }
+      function autoSendToken() {
+        return (localStorage.getItem("omc_github_token") || "").trim();
+      }
+      function openSendQueueDB() {
+        return new Promise((resolve, reject) => {
+          const request = indexedDB.open("omcSendQueue", 1);
+          request.onupgradeneeded = (e) => {
+            const queueDb = e.target.result;
+            if (!queueDb.objectStoreNames.contains("queue"))
+              queueDb.createObjectStore("queue", {
+                keyPath: "id",
+                autoIncrement: true,
+              });
+          };
+          request.onsuccess = (e) => resolve(e.target.result);
+          request.onerror = () => reject(request.error);
+        });
+      }
+      async function queueTx(mode, run) {
+        const queueDb = await openSendQueueDB();
+        return new Promise((resolve, reject) => {
+          const tx = queueDb.transaction(["queue"], mode);
+          const request = run(tx.objectStore("queue"));
+          tx.oncomplete = () => resolve(request ? request.result : undefined);
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error);
+        });
+      }
+      const getQueuedItems = () => queueTx("readonly", (store) => store.getAll());
+      const addQueuedItem = (item) => queueTx("readwrite", (store) => store.add(item));
+      const deleteQueuedItem = (id) => queueTx("readwrite", (store) => store.delete(id));
+      const updateQueuedItem = (item) => queueTx("readwrite", (store) => store.put(item));
+
+      async function blobHashHex(blob) {
+        const buffer = await blob.arrayBuffer();
+        if (crypto && crypto.subtle) {
+          const digest = await crypto.subtle.digest("SHA-256", buffer);
+          return [...new Uint8Array(digest)]
+            .map((b) => b.toString(16).padStart(2, "0"))
+            .join("");
+        }
+        // 非セキュアコンテキスト等でのフォールバック（重複防止用）
+        const bytes = new Uint8Array(buffer);
+        let h1 = 0x811c9dc5;
+        for (let i = 0; i < bytes.length; i++) {
+          h1 ^= bytes[i];
+          h1 = Math.imul(h1, 0x01000193) >>> 0;
+        }
+        return h1.toString(16).padStart(8, "0").repeat(8);
+      }
+      function sentHashes() {
+        try {
+          return JSON.parse(localStorage.getItem("omc_sent_hashes") || "[]");
+        } catch (_) {
+          return [];
+        }
+      }
+      function rememberSentHash(hash) {
+        const list = sentHashes().filter((h) => h !== hash);
+        list.push(hash);
+        localStorage.setItem(
+          "omc_sent_hashes",
+          JSON.stringify(list.slice(-50)),
+        );
+      }
+      function queueFilename(hash) {
+        const d = new Date();
+        const pad = (n) => String(n).padStart(2, "0");
+        const stamp =
+          `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}` +
+          `-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+        return `training_${stamp}_${hash.slice(0, 8)}.zip`;
+      }
+
+      /* プロジェクト保存後に呼ぶ。自動送信OFFなら何もしない。 */
+      async function enqueueTrainingDataForAutoSend() {
+        if (!autoSendEnabled()) return;
+        try {
+          const result = await buildTrainingDataZip({
+            maxLongSide: AUTO_SEND_MAX_LONG_SIDE,
+            askFirst: false,
+          });
+          if (!result) return;
+          const hash = await blobHashHex(result.blob);
+          if (sentHashes().includes(hash)) {
+            showMsg("学習データは送信済みのため、自動送信をスキップしました");
+            return;
+          }
+          const queued = await getQueuedItems();
+          if (queued.some((item) => item.hash === hash)) return;
+          await addQueuedItem({
+            filename: queueFilename(hash),
+            blob: result.blob,
+            hash,
+            photoCount: result.photoCount,
+            totalLabels: result.totalLabels,
+            attempts: 0,
+            createdAt: Date.now(),
+          });
+          await refreshAutoSendUI();
+          if (!autoSendToken()) {
+            showMsg("📤 学習データを送信待ちに入れました（トークン未設定）");
+            return;
+          }
+          showMsg("📤 学習データを送信待ちに入れました");
+          flushSendQueue(false);
+        } catch (error) {
+          console.error("学習データの送信キュー追加に失敗", error);
+          showMsg("⚠️ 学習データを送信待ちに入れられませんでした");
+        }
+      }
+
+      async function blobToBase64(blob) {
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        let binary = "";
+        const chunkSize = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunkSize)
+          binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+        return btoa(binary);
+      }
+
+      async function flushSendQueue(manual) {
+        if (sendQueueFlushing) return;
+        const token = autoSendToken();
+        if (!token) {
+          if (manual) showMsg("⚠️ 先にGitHubトークンを入力してください");
+          return;
+        }
+        if (!navigator.onLine) {
+          if (manual) showMsg("📴 オフラインのため送信できません。オンラインになったら自動で送ります");
+          return;
+        }
+        sendQueueFlushing = true;
+        try {
+          const items = (await getQueuedItems()).sort(
+            (a, b) => a.createdAt - b.createdAt,
+          );
+          if (items.length === 0) {
+            if (manual) showMsg("送信待ちの学習データはありません");
+            return;
+          }
+          let sent = 0;
+          for (const item of items) {
+            try {
+              const response = await fetch(
+                `https://api.github.com/repos/${AUTO_SEND_REPO}/contents/inbox/${item.filename}`,
+                {
+                  method: "PUT",
+                  headers: {
+                    Authorization: `Bearer ${token}`,
+                    Accept: "application/vnd.github+json",
+                    "X-GitHub-Api-Version": "2022-11-28",
+                    "Content-Type": "application/json",
+                  },
+                  body: JSON.stringify({
+                    message: `学習データ追加: ${item.filename}（${item.photoCount}枚/${item.totalLabels}件）`,
+                    content: await blobToBase64(item.blob),
+                  }),
+                },
+              );
+              if (response.ok || response.status === 422) {
+                // 422は同名ファイルが既にある場合。送信済みとして扱う。
+                await deleteQueuedItem(item.id);
+                rememberSentHash(item.hash);
+                sent++;
+                continue;
+              }
+              item.attempts = (item.attempts || 0) + 1;
+              await updateQueuedItem(item);
+              if (response.status === 401 || response.status === 403) {
+                showMsg("⚠️ 学習データ送信に失敗しました。トークンの権限・期限を確認してください");
+              } else {
+                showMsg(`⚠️ 学習データ送信に失敗しました（${response.status}）。送信待ちに残して次回再試行します`);
+              }
+              break;
+            } catch (error) {
+              console.error("学習データ送信に失敗", error);
+              item.attempts = (item.attempts || 0) + 1;
+              try { await updateQueuedItem(item); } catch (_) {}
+              if (manual)
+                showMsg("⚠️ 学習データ送信に失敗しました。送信待ちに残して次回再試行します");
+              break;
+            }
+          }
+          if (sent > 0)
+            showMsg(`✅ 学習データを${sent}件送信しました`);
+        } finally {
+          sendQueueFlushing = false;
+          refreshAutoSendUI();
+        }
+      }
+
+      async function refreshAutoSendUI() {
+        const countEl = document.getElementById("autoSendQueueCount");
+        if (!countEl) return;
+        try {
+          countEl.textContent = (await getQueuedItems()).length;
+        } catch (_) {
+          countEl.textContent = "?";
+        }
+        const statusEl = document.getElementById("autoSendStatus");
+        if (statusEl)
+          statusEl.textContent = navigator.onLine ? "（オンライン）" : "（オフライン：接続したら自動送信）";
+      }
+      function openAutoSendSettings() {
+        document.getElementById("autoSendEnabled").checked = autoSendEnabled();
+        document.getElementById("autoSendToken").value = autoSendToken();
+        document.getElementById("autoSendDialog").style.display = "flex";
+        refreshAutoSendUI();
+      }
+      function closeAutoSendSettings() {
+        document.getElementById("autoSendDialog").style.display = "none";
+      }
+      function onAutoSendToggle(checked) {
+        localStorage.setItem("omc_auto_send_enabled", checked ? "1" : "0");
+        if (checked && !autoSendToken())
+          showMsg("トークンを入力して保存すると、オンライン時に自動送信されます");
+        if (checked) flushSendQueue(false);
+      }
+      function saveAutoSendToken() {
+        const value = document.getElementById("autoSendToken").value.trim();
+        if (value) localStorage.setItem("omc_github_token", value);
+        else localStorage.removeItem("omc_github_token");
+        showMsg(value ? "✅ トークンを保存しました" : "トークンを削除しました");
+        flushSendQueue(false);
+      }
+      window.addEventListener("online", () => flushSendQueue(false));
       function undoLast() {
         if (history.length === 0) {
           return;
@@ -3582,6 +3853,8 @@
 
           await enforceProjectLimit();
 
+          flushSendQueue(false);
+
           await loadModel();
 
           checkOrientation();
@@ -3924,6 +4197,24 @@
         }
       }
     </script>
+
+    <div id="autoSendDialog" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:2000;align-items:center;justify-content:center;padding:16px;box-sizing:border-box">
+      <div style="background:#fff;color:#222;max-width:480px;width:100%;max-height:90vh;overflow:auto;border-radius:12px;padding:18px;box-sizing:border-box">
+        <h3 style="margin-top:0">📤 学習データ自動送信</h3>
+        <p style="font-size:14px;line-height:1.6">プロジェクト保存時に学習データ（YOLO ZIP）を送信待ちに入れ、オンラインになったら非公開リポジトリ <b>kontaad03-ctrl/maruta-kazoeru-data</b> の <b>inbox/</b> へ自動で送ります。画像は長辺1600pxに縮小して送ります。</p>
+        <label style="display:block;margin:12px 0;font-size:15px"><input type="checkbox" id="autoSendEnabled" onchange="onAutoSendToggle(this.checked)"> 自動送信 ON</label>
+        <label style="display:block;font-size:14px">GitHubトークン（fine-grained PAT）
+          <input type="password" id="autoSendToken" placeholder="github_pat_..." autocomplete="off" style="width:100%;box-sizing:border-box;padding:10px;margin-top:6px;font-size:15px">
+        </label>
+        <p style="font-size:13px;line-height:1.6;color:#444">トークンは GitHub の Settings → Developer settings → Fine-grained tokens で作成してください。<b>対象リポジトリは maruta-kazoeru-data のみ</b>、権限は <b>Contents: Read and write のみ</b>にしてください。トークンはこの端末のブラウザ内（localStorage）にだけ保存され、コードには含まれません。</p>
+        <p style="font-size:15px">送信待ち: <b id="autoSendQueueCount">-</b> 件　<span id="autoSendStatus" style="font-size:13px;color:#555"></span></p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button onclick="saveAutoSendToken()">トークンを保存</button>
+          <button onclick="flushSendQueue(true)">今すぐ送信</button>
+          <button onclick="closeAutoSendSettings()">閉じる</button>
+        </div>
+      </div>
+    </div>
     <script>
       (function () {
         if (!("serviceWorker" in navigator)) return;
