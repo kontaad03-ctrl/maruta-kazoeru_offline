@@ -2753,10 +2753,28 @@
           return { w: point.boxW, h: point.boxH };
         const known = photo.pts.filter((p) => p.boxW && p.boxH);
         if (known.length) {
-          const sortedW = known.map((p) => p.boxW).sort((a, b) => a - b);
-          const sortedH = known.map((p) => p.boxH).sort((a, b) => a - b);
-          const mid = Math.floor(known.length / 2);
-          return { w: sortedW[mid], h: sortedH[mid] };
+          const medianOf = (pts) => {
+            const sortedW = pts.map((p) => p.boxW).sort((a, b) => a - b);
+            const sortedH = pts.map((p) => p.boxH).sort((a, b) => a - b);
+            const mid = Math.floor(pts.length / 2);
+            return { w: sortedW[mid], h: sortedH[mid] };
+          };
+          const globalMedian = medianOf(known);
+          // 遠近で木口の見かけの大きさが変わるため、近くの既知マーカーが
+          // 十分あればその中央値を優先する。近くに少なければ全体中央値。
+          // 「近く」は全体中央値の枠幅4つ分以内を目安にする。
+          const radius = Math.max(globalMedian.w, globalMedian.h) * 4;
+          const near = known
+            .map((p) => ({
+              p,
+              d: Math.hypot(p.x - point.x, p.y - point.y),
+            }))
+            .filter((o) => o.d <= radius)
+            .sort((a, b) => a.d - b.d)
+            .slice(0, 8)
+            .map((o) => o.p);
+          if (near.length >= 4) return medianOf(near);
+          return globalMedian;
         }
         let nearest = Infinity;
         for (const p of photo.pts) {
