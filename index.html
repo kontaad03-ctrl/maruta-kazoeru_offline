@@ -271,11 +271,22 @@
       #dedupeSplitHeader button { min-height: 40px; padding: 6px 12px; }
       #dedupeSplitRun { background: #2e7d32; color: white; font-weight: bold; }
       #dedupeSplitRun:disabled { background: #9e9e9e; }
-      .dedupePanel {
+      #dedupePanels {
         flex: 1 1 0;
         min-height: 0;
         display: flex;
+        flex-direction: row;
+      }
+      @media (orientation: portrait) {
+        #dedupePanels { flex-direction: column; }
+      }
+      .dedupePanel {
+        flex: 1 1 0;
+        min-width: 0;
+        min-height: 0;
+        display: flex;
         flex-direction: column;
+        border-right: 3px solid #f9a825;
         border-bottom: 3px solid #f9a825;
       }
       .dedupePanel.active { outline: 4px solid #ffeb3b; outline-offset: -4px; }
@@ -286,9 +297,15 @@
         font-size: 14px;
         font-weight: bold;
       }
-      .dedupePanelScroll { flex: 1 1 0; overflow: auto; -webkit-overflow-scrolling: touch; }
-      .dedupeImgWrap { position: relative; width: 100%; }
-      .dedupeImgWrap img { display: block; width: 100%; height: auto; }
+      .dedupePanelScroll {
+        flex: 1 1 0;
+        min-height: 0;
+        overflow: auto;
+        -webkit-overflow-scrolling: touch;
+        display: flex;
+      }
+      .dedupeImgWrap { position: relative; flex: none; margin: auto; }
+      .dedupeImgWrap img { display: block; width: 100%; height: 100%; }
       .dedupeDot {
         position: absolute;
         width: 34px; height: 34px;
@@ -1138,7 +1155,7 @@
           <br /><br />
           灰色マーカーは本数から除かれますが、削除はされません。タップすると復活し、もう一度タップすると重複に戻せます。
           <br /><br />
-          自動照合の自信が低いときは、2枚を上下に並べて見比べながら、同じ木口を同じ番号で3組タップする方式に切り替わります（タップ中はマーカーは表示されません）。点はドラッグで微調整でき、「🔍拡大」で大きくもできます。重なりは多めに（目安2割以上）撮ると安定します。
+          自動照合の自信が低いときは、2枚を左右に並べて見比べながら、同じ木口を同じ番号で3組タップする方式に切り替わります（タップ中はマーカーは表示されません）。点はドラッグで微調整でき、「🔍拡大」で大きくもできます。重なりは多めに（目安2割以上）撮ると安定します。
           <br /><br />
           「🚫除外」も今までどおり使えます。
         </div>
@@ -1239,6 +1256,7 @@
         <button type="button" onclick="cancelDedupeTap()">キャンセル</button>
         <button type="button" id="dedupeSplitRun" onclick="runDedupeTap()" disabled>照合する</button>
       </div>
+      <div id="dedupePanels">
       <div class="dedupePanel" id="dedupePanelCurrent">
         <div class="dedupePanelLabel" id="dedupeLabelCurrent"></div>
         <div class="dedupePanelScroll">
@@ -1254,6 +1272,7 @@
             <img id="dedupeImgTarget" alt="" />
           </div>
         </div>
+      </div>
       </div>
     </div>
     <div id="dedupeTapBar">
@@ -3638,8 +3657,17 @@
           result.candidates > 0 &&
           result.inliers / result.candidates >= 0.45;
         if (!confident) {
+          const diag = result
+            ? "（診断: 候補" + result.candidates + "組・一致" +
+              result.inliers + "組・比率" +
+              (result.candidates
+                ? Math.round((result.inliers / result.candidates) * 100) + "%"
+                : "-") +
+              "／基準は一致40組以上・比率45%以上）\n"
+            : "（診断: 照合処理でエラー）\n";
           const useTap = confirm(
             "自動照合の自信が低いため、自動では除きませんでした。\n" +
+              diag +
               "重なりが少ないか、角度が大きく違う可能性があります。\n\n" +
               "両方の写真で同じ木口を3個ずつタップして照合しますか？",
           );
@@ -3706,7 +3734,7 @@
         );
       }
 
-      // 3点タップは2枚同時表示（上下分割・マーカー非表示）で行う。
+      // 3点タップは2枚同時表示（横向きは左右分割・縦向きは上下分割・マーカー非表示）で行う。
       // 見比べながら同じ木口を同じ番号でタップできる。
       function startDedupeTap(targetIdx) {
         const target = targetIdx === undefined ? dedupeTargetIndex() : targetIdx;
@@ -3727,6 +3755,8 @@
         document.getElementById("dedupeLabelTarget").textContent =
           "相手の写真（" + (target + 1) + "枚目）";
         document.getElementById("dedupeSplit").style.display = "flex";
+        fitDedupeWraps();
+        requestAnimationFrame(fitDedupeWraps);
         updateDedupeSplit();
       }
       function dedupeNextSide() {
@@ -3744,12 +3774,15 @@
           text.textContent =
             "👆 3組そろいました。番号が同じ木口同士になっているか見比べて、「照合する」を押してください。点はドラッグで微調整できます";
         } else if (next === "current") {
+          const side = dedupeIsLandscape() ? "左" : "上";
           text.textContent =
-            "👆 上の写真で、相手にも写っている木口をタップ（" +
+            "👆 " + side + "の写真で、相手にも写っている木口をタップ（" +
             (dedupeTap.src.length + 1) + "番目）。離れた場所を選ぶと安定します";
         } else {
+          const side = dedupeIsLandscape() ? "右" : "下";
+          const other = dedupeIsLandscape() ? "左" : "上";
           text.textContent =
-            "👆 下の写真で、上の" + dedupeTap.src.length +
+            "👆 " + side + "の写真で、" + other + "の" + dedupeTap.src.length +
             "番と同じ木口をタップしてください";
         }
         document
@@ -3826,17 +3859,47 @@
         (side === "current" ? dedupeTap.src : dedupeTap.dst).pop();
         updateDedupeSplit();
       }
+      function dedupeIsLandscape() {
+        return window.matchMedia("(orientation: landscape)").matches;
+      }
+      // 写真全体がパネルに収まる大きさ（contain）に合わせる。
+      // 拡大時はパネルの2.2倍幅にしてスクロールで見られるようにする。
+      function fitDedupeWraps() {
+        if (!dedupeTap) return;
+        const pairs = [
+          ["dedupeWrapCurrent", dedupeTap.currentIdx],
+          ["dedupeWrapTarget", dedupeTap.targetIdx],
+        ];
+        for (const [id, idx] of pairs) {
+          const wrap = document.getElementById(id);
+          const scroll = wrap.parentElement;
+          const photo = photos[idx];
+          if (!photo || !scroll.clientWidth || !scroll.clientHeight) continue;
+          const aspect = photo.img.width / photo.img.height;
+          let w, h;
+          if (dedupeTap.zoom) {
+            w = scroll.clientWidth * 2.2;
+            h = w / aspect;
+          } else {
+            w = scroll.clientWidth;
+            h = w / aspect;
+            if (h > scroll.clientHeight) {
+              h = scroll.clientHeight;
+              w = h * aspect;
+            }
+          }
+          wrap.style.width = w + "px";
+          wrap.style.height = h + "px";
+        }
+      }
+      window.addEventListener("resize", fitDedupeWraps);
       function toggleDedupeZoom() {
         if (!dedupeTap) return;
         dedupeTap.zoom = !dedupeTap.zoom;
-        const width = dedupeTap.zoom ? "220%" : "100%";
-        document.getElementById("dedupeWrapCurrent").style.width = width;
-        document.getElementById("dedupeWrapTarget").style.width = width;
+        fitDedupeWraps();
       }
       function closeDedupeSplit() {
         document.getElementById("dedupeSplit").style.display = "none";
-        document.getElementById("dedupeWrapCurrent").style.width = "100%";
-        document.getElementById("dedupeWrapTarget").style.width = "100%";
       }
       function runDedupeTap() {
         if (!dedupeTap || dedupeNextSide()) return;
