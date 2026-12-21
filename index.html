@@ -195,6 +195,62 @@
       #memoDialogButtons button {
         padding: 7px 16px;
       }
+      #dedupeDialog {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.45);
+        z-index: 20000;
+        align-items: center;
+        justify-content: center;
+      }
+      #dedupeDialogBox {
+        box-sizing: border-box;
+        width: min(440px, calc(100vw - 32px));
+        background: white;
+        border: 2px solid #666;
+        border-radius: 10px;
+        padding: 18px;
+        box-shadow: 0 0 20px rgba(0, 0, 0, 0.4);
+        line-height: 1.6;
+      }
+      #dedupeDialogBox h3 { margin-top: 0; }
+      #dedupeTargetSelect {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px;
+        font-size: 16px;
+        margin: 8px 0;
+      }
+      #dedupeDialogButtons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 14px;
+      }
+      #dedupeDialogButtons button {
+        flex: 1;
+        min-height: 44px;
+        padding: 8px 10px;
+      }
+      #dedupeTapBar {
+        display: none;
+        position: fixed;
+        left: 8px;
+        right: 8px;
+        bottom: 8px;
+        z-index: 19000;
+        background: rgba(255, 248, 225, 0.97);
+        border: 2px solid #f9a825;
+        border-radius: 10px;
+        padding: 10px 12px;
+        box-shadow: 0 2px 10px rgba(0,0,0,0.35);
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      #dedupeTapBarText { flex: 1 1 220px; font-weight: bold; }
+      #dedupeTapBar button { min-height: 42px; padding: 6px 14px; }
       #mobileHelpWindow {
         display: none;
         position: fixed;
@@ -681,6 +737,7 @@
       <button onclick="togglePolygonMode()">🔺 ポリゴン除外</button>
       <button onclick="testInference()">🤖 自動検出</button>
       <button onclick="testInference(true)">🎯 高精度検出</button>
+      <button onclick="openDedupeDialog()">🔗 重複を除く</button>
       <button onclick="showHistory()">🕘履歴</button>
 
       <div class="help" id="helpPanel">
@@ -775,6 +832,24 @@
         ・ポリゴン除外モード中にポリゴン内を右クリックすると削除できます
         <br />
         ・除外範囲内は自動検出の対象外だヨ
+
+        <br /><br />
+
+        <b>■ 複数枚の重複を除く</b>
+        <br />
+        ・1枚に収まらない山を重なるように複数枚撮ったとき、「🔗重複を除く」で重なった丸太を自動で照合できます
+        <br />
+        ・比べる相手は初期状態で直前の写真です。ダイアログで変更できます
+        <br />
+        ・重複と判定されたマーカーは灰色になり、本数から除かれます（削除はされません）
+        <br />
+        ・灰色マーカーをクリック／タップすると復活し、もう一度押すと重複に戻せます
+        <br />
+        ・自動照合の自信が低いときは自動で除かず、両方の写真で同じ木口を3個ずつタップする方式に切り替わります
+        <br />
+        ・重なりは多めに（目安2割以上）撮ると照合が安定します
+        <br />
+        ・矩形・ポリゴン除外は今までどおり使えます
 
         <br /><br />
 
@@ -1002,6 +1077,18 @@
         </div>
 
         <div class="mobileHelpSection">
+          <b>🔗 複数枚の重複を除く</b>
+
+          1枚に収まらない山を重なるように複数枚撮ったとき、右下の「☰」から「🔗重複」を押すと、直前の写真と重なっている丸太を自動で照合して灰色の印を付けます。
+          <br /><br />
+          灰色マーカーは本数から除かれますが、削除はされません。タップすると復活し、もう一度タップすると重複に戻せます。
+          <br /><br />
+          自動照合の自信が低いときは、両方の写真で同じ木口を3個ずつタップする方式に切り替わります。重なりは多めに（目安2割以上）撮ると安定します。
+          <br /><br />
+          「🚫除外」も今までどおり使えます。
+        </div>
+
+        <div class="mobileHelpSection">
           <b>⚙ 設定等</b>
 
           左上の「⚙」は表示設定、右下の「☰」は読込・検出・保存などの操作メニューです。
@@ -1069,6 +1156,30 @@
         </div>
       </div>
     </div>
+    <div id="dedupeDialog">
+      <div id="dedupeDialogBox">
+        <h3>🔗 複数枚の重複を除く</h3>
+        <div id="dedupeDialogText"></div>
+        <label for="dedupeTargetSelect">比べる相手の写真</label>
+        <select id="dedupeTargetSelect"></select>
+        <div>
+          写真同士の重なりを自動で照合し、今の写真で重なっている丸太に
+          「重複」の印（灰色）を付けます。本数からは除かれますが、
+          マーカー自体は消えません。灰色マーカーをタップすると復活できます。
+          矩形・ポリゴン除外は今までどおり使えます。
+        </div>
+        <div id="dedupeDialogButtons">
+          <button type="button" onclick="runAutoDedupe()">🤖 自動で照合</button>
+          <button type="button" onclick="startDedupeTap()">👆 3点タップで照合</button>
+          <button type="button" onclick="closeDedupeDialog()">キャンセル</button>
+        </div>
+      </div>
+    </div>
+    <div id="dedupeTapBar">
+      <span id="dedupeTapBarText"></span>
+      <button type="button" onclick="restartDedupeTap()">やり直し</button>
+      <button type="button" onclick="cancelDedupeTap()">キャンセル</button>
+    </div>
     <canvas id="cv"></canvas>
 
     <button
@@ -1130,6 +1241,17 @@
           🚫
           <br />
           除外
+        </button>
+
+        <button
+          onclick="
+            openDedupeDialog();
+            closeMobileToolbar();
+          "
+        >
+          🔗
+          <br />
+          重複
         </button>
 
         <button
@@ -1224,6 +1346,19 @@
       let excludePolygons = [];
 
       let showNumber = true;
+
+      // 複数枚の重複除去（3点タップ照合の状態）
+      let dedupeTap = null;
+
+      function activeCount(photo) {
+        return photo.pts.filter((q) => !q.dup).length;
+      }
+      function dupCount(photo) {
+        return photo.pts.filter((q) => q.dup).length;
+      }
+      function totalActiveCount() {
+        return photos.reduce((sum, photo) => sum + activeCount(photo), 0);
+      }
       let history = [];
 
       // キャンバス内表示位置
@@ -1632,6 +1767,7 @@
         draw();
       };
       async function loadPhotos(e) {
+        dedupeTap = null;
         photos = [];
         for (const f of [...e.target.files]) {
           const im = new Image();
@@ -1657,7 +1793,9 @@
           let b = document.createElement("button");
 
           if (i === current) {
-            b.textContent = "▶ " + p.name + " (" + p.pts.length + ")";
+            b.textContent =
+              "▶ " + p.name + " (" + activeCount(p) +
+              (dupCount(p) ? "+" + dupCount(p) + "重複" : "") + ")";
 
             b.style.backgroundColor = "#ff9800";
             b.style.color = "white";
@@ -1666,7 +1804,9 @@
             b.style.fontSize = "16px";
             b.style.padding = "6px 12px";
           } else {
-            b.textContent = p.name + " (" + p.pts.length + ")";
+            b.textContent =
+              p.name + " (" + activeCount(p) +
+              (dupCount(p) ? "+" + dupCount(p) + "重複" : "") + ")";
 
             b.style.backgroundColor = "#f5f5f5";
             b.style.color = "black";
@@ -1737,13 +1877,28 @@
         }
         let ns = +nsize.value;
         pts.forEach((p, i) => {
-          ctx.strokeStyle = i === selected ? "orange" : p.border;
+          ctx.strokeStyle = i === selected ? "orange" : p.dup ? "#757575" : p.border;
           ctx.lineWidth = i === selected ? 6 : 3;
-          ctx.fillStyle = p.fill === "transparent" ? "rgba(0,0,0,0)" : p.fill;
+          ctx.fillStyle = p.dup
+            ? "rgba(158,158,158,0.75)"
+            : p.fill === "transparent" ? "rgba(0,0,0,0)" : p.fill;
           ctx.beginPath();
           ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
           ctx.fill();
+          if (p.dup) ctx.setLineDash([6, 4]);
           ctx.stroke();
+          ctx.setLineDash([]);
+          if (p.dup) {
+            const r = p.size * 0.7;
+            ctx.strokeStyle = "#424242";
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(p.x - r, p.y - r);
+            ctx.lineTo(p.x + r, p.y + r);
+            ctx.moveTo(p.x + r, p.y - r);
+            ctx.lineTo(p.x - r, p.y + r);
+            ctx.stroke();
+          }
           ctx.font = "bold " + ns + "px Arial";
           ctx.strokeStyle = "white";
           ctx.lineWidth = 5;
@@ -1793,6 +1948,26 @@
             ctx.stroke();
           });
         }
+        if (dedupeTap) {
+          const tapPts =
+            dedupeTap.phase === "current" && current === dedupeTap.currentIdx
+              ? dedupeTap.src
+              : dedupeTap.phase === "target" && current === dedupeTap.targetIdx
+                ? dedupeTap.dst
+                : [];
+          tapPts.forEach((q, i) => {
+            ctx.strokeStyle = "#d84315";
+            ctx.fillStyle = "#ffeb3b";
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.arc(q.x, q.y, 22, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.font = "bold 28px Arial";
+            ctx.fillStyle = "#d84315";
+            ctx.fillText(String(i + 1), q.x - 8, q.y + 10);
+          });
+        }
         if (excludeMode && selecting && selectStart && selectEnd) {
           ctx.strokeStyle = "lime";
           ctx.lineWidth = 5;
@@ -1806,19 +1981,21 @@
           ctx.setLineDash([]);
         }
         ctx.restore();
-        photoCount.textContent = "この写真:" + pts.length + "本";
+        const dupHere = photos[current] ? dupCount(photos[current]) : 0;
+        photoCount.textContent =
+          "この写真:" + (pts.length - dupHere) + "本" +
+          (dupHere ? "（重複" + dupHere + "本を除く）" : "");
 
-        count.textContent =
-          "全写真合計:" + photos.reduce((s, p) => s + p.pts.length, 0) + "本";
+        count.textContent = "全写真合計:" + totalActiveCount() + "本";
         if (isMobile) {
-          const total = photos.reduce((s, p) => s + p.pts.length, 0);
+          const total = totalActiveCount();
           document.getElementById("photoIndex").textContent =
             "📷 " +
             (current + 1) +
             " / " +
             photos.length +
             "　この写真：" +
-            pts.length +
+            (pts.length - dupHere) +
             "本　総計：" +
             total +
             "本";
@@ -1925,6 +2102,10 @@
           e.preventDefault();
           return;
         }
+        if (dedupeTap && e.button === 0) {
+          addDedupeTapPoint(pos(e));
+          return;
+        }
         if (polygonMode && e.button === 0) {
           currentPolygon.push(pos(e));
           draw();
@@ -1948,6 +2129,9 @@
       cv.onmouseup = (e) => {
         if (pinchActive || Date.now() < ignoreMouseUntil) {
           e.preventDefault();
+          return;
+        }
+        if (dedupeTap) {
           return;
         }
         if (polygonMode) {
@@ -1982,6 +2166,27 @@
 
         if (moved) {
           moved = false;
+          return;
+        }
+
+        // 重複マーカー（灰色）のクリックは復活／再設定として扱う
+        const clickPos = pos(e);
+        const nearDup = nearest(clickPos);
+        if (
+          nearDup.idx >= 0 &&
+          (pts[nearDup.idx].dup || pts[nearDup.idx].wasDup) &&
+          nearDup.dist <= Math.pow(Math.max(pts[nearDup.idx].size * 1.8, 24), 2)
+        ) {
+          history.push(JSON.stringify(pts));
+          pts[nearDup.idx].dup = !pts[nearDup.idx].dup;
+          pts[nearDup.idx].wasDup = true;
+          selected = nearDup.idx;
+          showMsg(
+            pts[nearDup.idx].dup
+              ? "🔗 重複に戻しました（本数から除きます）"
+              : "✅ 重複を復活しました（本数に入れます）",
+          );
+          draw();
           return;
         }
 
@@ -2133,7 +2338,8 @@
               isMobile &&
               photos.length &&
               !polygonMode &&
-              !excludeMode
+              !excludeMode &&
+              !dedupeTap
             ) {
               const idx = markerIndexAtTouch(event.touches[0]);
               touchStartMarkerIdx = idx;
@@ -2310,6 +2516,23 @@
             return;
           }
 
+          if (
+            event.type === "touchend" &&
+            isMobile &&
+            !pinchActive &&
+            !singleTouchScrolled &&
+            dedupeTap &&
+            Date.now() - touchStartTime < 500 &&
+            event.changedTouches &&
+            event.changedTouches.length
+          ) {
+            event.preventDefault();
+            ignoreMouseUntil = Date.now() + 700;
+            suppressContextMenuUntil = Date.now() + 700;
+            addDedupeTapPoint(touchImagePosition(event.changedTouches[0]));
+            return;
+          }
+
           /*
            * マーカーの短いタップは選択、続けて2回目のタップは削除。
            * 空き場所のタップは従来どおり疑似マウスイベントで追加する。
@@ -2330,6 +2553,22 @@
             const idx = touchStartMarkerIdx;
             const now = Date.now();
             touchStartMarkerIdx = -1;
+
+            if (pts[idx] && (pts[idx].dup || pts[idx].wasDup)) {
+              history.push(JSON.stringify(pts));
+              pts[idx].dup = !pts[idx].dup;
+              pts[idx].wasDup = true;
+              selected = idx;
+              lastMarkerTapIdx = -1;
+              lastMarkerTapTime = 0;
+              showMsg(
+                pts[idx].dup
+                  ? "🔗 重複に戻しました（本数から除きます）"
+                  : "✅ 重複を復活しました（本数に入れます）",
+              );
+              draw();
+              return;
+            }
 
             if (idx === lastMarkerTapIdx && now - lastMarkerTapTime < 600) {
               history.push(JSON.stringify(pts));
@@ -2554,10 +2793,7 @@
 
             nms: nms.value,
 
-            totalCount: photos.reduce(
-              (sum, photo) => sum + photo.pts.length,
-              0,
-            ),
+            totalCount: totalActiveCount(),
 
             photos: savePhotos,
           };
@@ -2612,6 +2848,7 @@
         }
       }
       async function restoreProject(projectData) {
+        dedupeTap = null;
         photos = [];
         for (const p of projectData.photos) {
           const im = new Image();
@@ -2673,13 +2910,15 @@
         showMsg("✅ 履歴読込完了");
       }
       async function exportCSV() {
-        let rows = ["画像名,本数"];
+        let rows = ["画像名,本数,重複除去数"];
         let total = 0;
+        let totalDup = 0;
         photos.forEach((p) => {
-          rows.push(p.name + "," + p.pts.length);
-          total += p.pts.length;
+          rows.push(p.name + "," + activeCount(p) + "," + dupCount(p));
+          total += activeCount(p);
+          totalDup += dupCount(p);
         });
-        rows.push("合計," + total);
+        rows.push("合計," + total + "," + totalDup);
         const blob = new Blob(["\ufeff" + rows.join("\r\n")], {
           type: "text/csv;charset=utf-8",
         });
@@ -2941,6 +3180,7 @@
             `書き出し日時: ${new Date().toLocaleString("ja-JP")}\n\n` +
             "YOLO形式（class cx cy w h、正規化座標）。クラス0 = Log-Counter。\n" +
             "除外範囲は灰色で塗りつぶしてあります。\n" +
+            "複数枚の重複として印を付けたマーカーも、見えている木口としてラベルに含めています。\n" +
             "手動追加マーカーのボックスサイズは、自動検出マーカーの中央値から推定しています。\n" +
             "data.yamlのvalは仮にtrainと同じです。学習前に検証用を分けてください。\n" +
             (excludedLabels
@@ -3232,6 +3472,535 @@
 
         draw();
       }
+      /*
+       * ============================================================
+       * 複数枚撮影時の重複除去
+       * 1枚に収まらない山を重なるように撮ったとき、重なった丸太を
+       * 二重に数えないための追加機能。矩形・ポリゴン除外とは別物で、
+       * 除外機能はそのまま残る。
+       * 照合は完全オフライン（端末内のみ）:
+       *   縮小グレースケール → Harrisコーナー → パッチ記述子（正規化相関）
+       *   → 相互最近傍 → RANSACでホモグラフィ推定 → inlier数で自信判定
+       * 自信が低いときは自動除去せず、3点タップ照合へ誘導する。
+       * 重複は削除せず dup フラグを付け、本数から除く。
+       * ============================================================
+       */
+      function openDedupeDialog() {
+        if (photos.length < 2) {
+          alert("重複を除くには、写真を2枚以上読み込んでください。");
+          return;
+        }
+        if (!photos[current].pts.length) {
+          alert(
+            "今の写真にマーカーがありません。先に自動検出するか、マーカーを付けてください。",
+          );
+          return;
+        }
+        const select = document.getElementById("dedupeTargetSelect");
+        select.innerHTML = "";
+        photos.forEach((photo, i) => {
+          if (i === current) return;
+          const option = document.createElement("option");
+          option.value = String(i);
+          option.textContent =
+            (i + 1) + "枚目: " + photo.name +
+            "（" + activeCount(photo) + "本）";
+          select.appendChild(option);
+        });
+        // 初期値は直前の写真。先頭の写真では次の写真。
+        select.value = String(current > 0 ? current - 1 : 1);
+        document.getElementById("dedupeDialogText").textContent =
+          "今の写真: " + (current + 1) + "枚目 " + photos[current].name +
+          "（" + activeCount(photos[current]) + "本" +
+          (dupCount(photos[current])
+            ? "＋重複" + dupCount(photos[current]) + "本"
+            : "") + "）";
+        document.getElementById("dedupeDialog").style.display = "flex";
+      }
+      function closeDedupeDialog() {
+        document.getElementById("dedupeDialog").style.display = "none";
+      }
+      function dedupeTargetIndex() {
+        return Number(document.getElementById("dedupeTargetSelect").value);
+      }
+      function dedupeValidatePair(targetIdx) {
+        if (
+          targetIdx === current ||
+          !photos[targetIdx] ||
+          !photos[current].pts.length
+        ) {
+          alert("今の写真にマーカーがありません。");
+          return false;
+        }
+        if (!photos[targetIdx].pts.length) {
+          alert(
+            "比べる相手の写真にマーカーがありません。先にその写真も検出してください。",
+          );
+          return false;
+        }
+        return true;
+      }
+
+      async function runAutoDedupe() {
+        const targetIdx = dedupeTargetIndex();
+        if (!dedupeValidatePair(targetIdx)) return;
+        closeDedupeDialog();
+        showMsg("🔗 写真同士を照合中…", 0);
+        await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+        let result = null;
+        try {
+          result = matchPhotosForDedupe(
+            photos[targetIdx].img,
+            photos[current].img,
+          );
+        } catch (error) {
+          console.error("重複照合に失敗しました", error);
+        }
+        const confident =
+          result &&
+          result.inliers >= 40 &&
+          result.candidates > 0 &&
+          result.inliers / result.candidates >= 0.45;
+        if (!confident) {
+          const useTap = confirm(
+            "自動照合の自信が低いため、自動では除きませんでした。\n" +
+              "重なりが少ないか、角度が大きく違う可能性があります。\n\n" +
+              "両方の写真で同じ木口を3個ずつタップして照合しますか？",
+          );
+          if (useTap) {
+            startDedupeTap(targetIdx);
+          } else {
+            showMsg("重複除去を中止しました（手動の除外も使えます）");
+          }
+          return;
+        }
+        applyDedupeTransform(result.H, targetIdx);
+      }
+
+      // H: 今の写真の座標 → 相手の写真の座標
+      function applyDedupeTransform(H, targetIdx) {
+        const photo = photos[current];
+        const target = photos[targetIdx];
+        const beforeTotal = totalActiveCount();
+        const candidates = [];
+        photo.pts.forEach((p, i) => {
+          if (p.dup) return;
+          const mapped = applyHomography(H, p.x, p.y);
+          if (!mapped) return;
+          let bestIdx = -1;
+          let bestDist = Infinity;
+          target.pts.forEach((q, j) => {
+            const d = Math.hypot(q.x - mapped.x, q.y - mapped.y);
+            if (d < bestDist) {
+              bestDist = d;
+              bestIdx = j;
+            }
+          });
+          const box = estimateBoxSize(photo, p);
+          const diameter = (box.w + box.h) / 2;
+          const tolerance = Math.max(12, diameter * 0.45);
+          if (bestIdx >= 0 && bestDist <= tolerance) {
+            candidates.push({ dist: bestDist, i, j: bestIdx });
+          }
+        });
+        candidates.sort((a, b) => a.dist - b.dist);
+        const usedTarget = new Set();
+        const toFlag = [];
+        for (const c of candidates) {
+          if (usedTarget.has(c.j)) continue;
+          usedTarget.add(c.j);
+          toFlag.push(c.i);
+        }
+        if (toFlag.length) {
+          history.push(JSON.stringify(pts));
+          toFlag.forEach((i) => {
+            photo.pts[i].dup = true;
+            photo.pts[i].wasDup = true;
+          });
+        }
+        const afterTotal = totalActiveCount();
+        draw();
+        showMsg(
+          "🔗 重複" + toFlag.length + "本を除きました（合計" +
+            beforeTotal + "本→" + afterTotal + "本）" +
+            (toFlag.length
+              ? "。灰色マーカーをタップすると復活できます"
+              : ""),
+          8000,
+        );
+      }
+
+      function startDedupeTap(targetIdx) {
+        const target = targetIdx === undefined ? dedupeTargetIndex() : targetIdx;
+        if (!dedupeValidatePair(target)) return;
+        closeDedupeDialog();
+        dedupeTap = {
+          phase: "current",
+          currentIdx: current,
+          targetIdx: target,
+          src: [],
+          dst: [],
+        };
+        switchTab(current);
+        updateDedupeTapBar();
+        draw();
+      }
+      function updateDedupeTapBar() {
+        const bar = document.getElementById("dedupeTapBar");
+        if (!dedupeTap) {
+          bar.style.display = "none";
+          return;
+        }
+        bar.style.display = "flex";
+        const text = document.getElementById("dedupeTapBarText");
+        if (dedupeTap.phase === "current") {
+          text.textContent =
+            "👆 今の写真で、相手の写真にも写っている木口を3個タップしてください（" +
+            dedupeTap.src.length + "/3）。離れた場所を選ぶと安定します";
+        } else {
+          text.textContent =
+            "👆 相手の写真で、さっきと同じ木口を同じ順番で3個タップしてください（" +
+            dedupeTap.dst.length + "/3）";
+        }
+      }
+      function addDedupeTapPoint(point) {
+        if (!dedupeTap) return;
+        if (dedupeTap.phase === "current") {
+          if (current !== dedupeTap.currentIdx) return;
+          dedupeTap.src.push({ x: point.x, y: point.y });
+          if (dedupeTap.src.length >= 3) {
+            dedupeTap.phase = "target";
+            switchTab(dedupeTap.targetIdx);
+          }
+        } else {
+          if (current !== dedupeTap.targetIdx) return;
+          dedupeTap.dst.push({ x: point.x, y: point.y });
+          if (dedupeTap.dst.length >= 3) {
+            const src = dedupeTap.src;
+            const dst = dedupeTap.dst;
+            const currentIdx = dedupeTap.currentIdx;
+            const targetIdx = dedupeTap.targetIdx;
+            dedupeTap = null;
+            updateDedupeTapBar();
+            switchTab(currentIdx);
+            const H = affineFromThreePoints(src, dst);
+            if (!H) {
+              alert(
+                "3点が一直線に近いため照合できませんでした。離れた3点を選び直してください。",
+              );
+              draw();
+              return;
+            }
+            applyDedupeTransform(H, targetIdx);
+            return;
+          }
+        }
+        updateDedupeTapBar();
+        draw();
+      }
+      function restartDedupeTap() {
+        if (!dedupeTap) return;
+        dedupeTap.phase = "current";
+        dedupeTap.src = [];
+        dedupeTap.dst = [];
+        switchTab(dedupeTap.currentIdx);
+        updateDedupeTapBar();
+        draw();
+      }
+      function cancelDedupeTap() {
+        if (!dedupeTap) return;
+        const currentIdx = dedupeTap.currentIdx;
+        dedupeTap = null;
+        updateDedupeTapBar();
+        switchTab(currentIdx);
+        showMsg("3点タップ照合をキャンセルしました");
+        draw();
+      }
+      function affineFromThreePoints(src, dst) {
+        const [p0, p1, p2] = src;
+        const det =
+          (p1.x - p0.x) * (p2.y - p0.y) - (p2.x - p0.x) * (p1.y - p0.y);
+        if (Math.abs(det) < 1e-6) return null;
+        const solve = (v0, v1, v2) => {
+          const a =
+            ((v1 - v0) * (p2.y - p0.y) - (v2 - v0) * (p1.y - p0.y)) / det;
+          const b =
+            ((p1.x - p0.x) * (v2 - v0) - (p2.x - p0.x) * (v1 - v0)) / det;
+          return [a, b, v0 - a * p0.x - b * p0.y];
+        };
+        const rowX = solve(dst[0].x, dst[1].x, dst[2].x);
+        const rowY = solve(dst[0].y, dst[1].y, dst[2].y);
+        return [rowX, rowY, [0, 0, 1]];
+      }
+      function applyHomography(H, x, y) {
+        const w = H[2][0] * x + H[2][1] * y + H[2][2];
+        if (!w || !isFinite(w)) return null;
+        return {
+          x: (H[0][0] * x + H[0][1] * y + H[0][2]) / w,
+          y: (H[1][0] * x + H[1][1] * y + H[1][2]) / w,
+        };
+      }
+
+      // ---- 自前の特徴点照合（外部ライブラリなし・完全オフライン） ----
+      function dedupeGrayFeatures(image) {
+        const maxDim = 720;
+        const fullW = image.naturalWidth || image.width;
+        const fullH = image.naturalHeight || image.height;
+        const scale = Math.min(1, maxDim / Math.max(fullW, fullH));
+        const w = Math.max(1, Math.round(fullW * scale));
+        const h = Math.max(1, Math.round(fullH * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const context = canvas.getContext("2d", { willReadFrequently: true });
+        context.drawImage(image, 0, 0, w, h);
+        const px = context.getImageData(0, 0, w, h).data;
+        let gray = new Float32Array(w * h);
+        for (let i = 0, j = 0; i < gray.length; i++, j += 4) {
+          gray[i] = 0.299 * px[j] + 0.587 * px[j + 1] + 0.114 * px[j + 2];
+        }
+        const blur = (a) => {
+          // 3x3平均を横→縦の分離型で計算する（スマホでも軽くするため）
+          const tmp = new Float32Array(a.length);
+          const out = new Float32Array(a.length);
+          for (let y = 0; y < h; y++) {
+            const row = y * w;
+            for (let x = 0; x < w; x++) {
+              const x0 = Math.max(0, x - 1);
+              const x2 = Math.min(w - 1, x + 1);
+              tmp[row + x] = (a[row + x0] + a[row + x] + a[row + x2]) / 3;
+            }
+          }
+          for (let y = 0; y < h; y++) {
+            const y0 = Math.max(0, y - 1) * w;
+            const y1 = y * w;
+            const y2 = Math.min(h - 1, y + 1) * w;
+            for (let x = 0; x < w; x++) {
+              out[y1 + x] = (tmp[y0 + x] + tmp[y1 + x] + tmp[y2 + x]) / 3;
+            }
+          }
+          return out;
+        };
+        gray = blur(blur(gray));
+        const gx = new Float32Array(w * h);
+        const gy = new Float32Array(w * h);
+        for (let y = 1; y < h - 1; y++) {
+          for (let x = 1; x < w - 1; x++) {
+            const i = y * w + x;
+            gx[i] = gray[i + 1] - gray[i - 1];
+            gy[i] = gray[i + w] - gray[i - w];
+          }
+        }
+        const sq = (a, b) => {
+          const out = new Float32Array(a.length);
+          for (let i = 0; i < a.length; i++) out[i] = a[i] * b[i];
+          return out;
+        };
+        const ixx = blur(sq(gx, gx));
+        const iyy = blur(sq(gy, gy));
+        const ixy = blur(sq(gx, gy));
+        // 8px四方のセルごとに一番強いコーナーだけ残す（高速な近似NMS）
+        const cell = 8;
+        const cellsX = Math.ceil(w / cell);
+        const bestInCell = new Map();
+        for (let y = 16; y < h - 16; y++) {
+          for (let x = 16; x < w - 16; x++) {
+            const i = y * w + x;
+            const trace = ixx[i] + iyy[i];
+            const response =
+              ixx[i] * iyy[i] - ixy[i] * ixy[i] - 0.04 * trace * trace;
+            if (response <= 0) continue;
+            const key = Math.floor(y / cell) * cellsX + Math.floor(x / cell);
+            const prev = bestInCell.get(key);
+            if (!prev || response > prev.response) {
+              bestInCell.set(key, { x, y, response });
+            }
+          }
+        }
+        const corners = [...bestInCell.values()]
+          .sort((a, b) => b.response - a.response)
+          .slice(0, 500);
+        const points = [];
+        const descriptors = [];
+        for (const corner of corners) {
+          const desc = new Float32Array(49);
+          let k = 0;
+          let mean = 0;
+          for (let dy = -12; dy <= 12; dy += 4) {
+            for (let dx = -12; dx <= 12; dx += 4) {
+              const v = gray[(corner.y + dy) * w + (corner.x + dx)];
+              desc[k++] = v;
+              mean += v;
+            }
+          }
+          mean /= 49;
+          let norm = 0;
+          for (let i = 0; i < 49; i++) {
+            desc[i] -= mean;
+            norm += desc[i] * desc[i];
+          }
+          norm = Math.sqrt(norm);
+          if (norm < 1e-6) continue;
+          for (let i = 0; i < 49; i++) desc[i] /= norm;
+          points.push({ x: corner.x / scale, y: corner.y / scale });
+          descriptors.push(desc);
+        }
+        return { points, descriptors, scale };
+      }
+
+      function solveLinearSystem(matrix, vector) {
+        const n = vector.length;
+        const a = matrix.map((row, i) => [...row, vector[i]]);
+        for (let col = 0; col < n; col++) {
+          let pivot = col;
+          for (let row = col + 1; row < n; row++) {
+            if (Math.abs(a[row][col]) > Math.abs(a[pivot][col])) pivot = row;
+          }
+          if (Math.abs(a[pivot][col]) < 1e-12) return null;
+          [a[col], a[pivot]] = [a[pivot], a[col]];
+          for (let row = 0; row < n; row++) {
+            if (row === col) continue;
+            const factor = a[row][col] / a[col][col];
+            for (let k = col; k <= n; k++) a[row][k] -= factor * a[col][k];
+          }
+        }
+        return a.map((row, i) => row[n] / row[i]);
+      }
+      // h33=1 と置いた最小二乗ホモグラフィ（src→dst）
+      function homographyLeastSquares(src, dst) {
+        const ata = Array.from({ length: 8 }, () => new Array(8).fill(0));
+        const atb = new Array(8).fill(0);
+        for (let i = 0; i < src.length; i++) {
+          const { x, y } = src[i];
+          const { x: u, y: v } = dst[i];
+          const rows = [
+            [[x, y, 1, 0, 0, 0, -u * x, -u * y], u],
+            [[0, 0, 0, x, y, 1, -v * x, -v * y], v],
+          ];
+          for (const [row, value] of rows) {
+            for (let r = 0; r < 8; r++) {
+              atb[r] += row[r] * value;
+              for (let c = 0; c < 8; c++) ata[r][c] += row[r] * row[c];
+            }
+          }
+        }
+        const sol = solveLinearSystem(ata, atb);
+        if (!sol || sol.some((v) => !isFinite(v))) return null;
+        return [
+          [sol[0], sol[1], sol[2]],
+          [sol[3], sol[4], sol[5]],
+          [sol[6], sol[7], 1],
+        ];
+      }
+
+      // 相手(target)←今(current) の変換を推定する
+      function matchPhotosForDedupe(targetImage, currentImage) {
+        const target = dedupeGrayFeatures(targetImage);
+        const currentF = dedupeGrayFeatures(currentImage);
+        if (target.points.length < 10 || currentF.points.length < 10) {
+          return { H: null, inliers: 0, candidates: 0 };
+        }
+        const simMatrix = new Float32Array(
+          currentF.descriptors.length * target.descriptors.length,
+        );
+        currentF.descriptors.forEach((desc, i) => {
+          target.descriptors.forEach((other, j) => {
+            let sum = 0;
+            for (let k = 0; k < 49; k++) sum += desc[k] * other[k];
+            simMatrix[i * target.descriptors.length + j] = sum;
+          });
+        });
+        const simAt = (i, j) => simMatrix[i * target.descriptors.length + j];
+        // 相互最近傍＋相関の下限と2位との差で候補を絞る
+        const bestForCurrent = currentF.descriptors.map((_, i) => {
+          let best = -1, bestSim = -2, secondSim = -2;
+          for (let j = 0; j < target.descriptors.length; j++) {
+            const value = simAt(i, j);
+            if (value > bestSim) {
+              secondSim = bestSim;
+              bestSim = value;
+              best = j;
+            } else if (value > secondSim) {
+              secondSim = value;
+            }
+          }
+          return { best, bestSim, secondSim };
+        });
+        const bestForTarget = target.descriptors.map((_, j) => {
+          let best = -1, bestSim = -2;
+          for (let i = 0; i < currentF.descriptors.length; i++) {
+            const value = simAt(i, j);
+            if (value > bestSim) {
+              bestSim = value;
+              best = i;
+            }
+          }
+          return best;
+        });
+        const src = [];
+        const dst = [];
+        bestForCurrent.forEach((entry, i) => {
+          if (entry.best < 0) return;
+          if (bestForTarget[entry.best] !== i) return;
+          if (entry.bestSim < 0.75) return;
+          if (entry.bestSim - entry.secondSim < 0.03) return;
+          src.push(currentF.points[i]);
+          dst.push(target.points[entry.best]);
+        });
+        if (src.length < 12) {
+          return { H: null, inliers: 0, candidates: src.length };
+        }
+        const tolerance = 5 / target.scale;
+        const countInliers = (H) => {
+          let count = 0;
+          const flags = src.map((point, i) => {
+            const mapped = applyHomography(H, point.x, point.y);
+            const ok =
+              mapped &&
+              Math.hypot(mapped.x - dst[i].x, mapped.y - dst[i].y) <= tolerance;
+            if (ok) count++;
+            return ok;
+          });
+          return { count, flags };
+        };
+        // 決定的な疑似乱数でRANSAC（毎回同じ結果になる）
+        let seed = 123456789;
+        const random = () => {
+          seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+          return seed / 0x7fffffff;
+        };
+        let best = null;
+        for (let iter = 0; iter < 1200; iter++) {
+          const picked = new Set();
+          while (picked.size < 4) {
+            picked.add(Math.floor(random() * src.length));
+          }
+          const idx = [...picked];
+          const H = homographyLeastSquares(
+            idx.map((i) => src[i]),
+            idx.map((i) => dst[i]),
+          );
+          if (!H) continue;
+          const scaleEst = Math.hypot(H[0][0], H[1][0]);
+          if (!(scaleEst > 0.4 && scaleEst < 2.5)) continue;
+          const { count, flags } = countInliers(H);
+          if (!best || count > best.count) best = { H, count, flags };
+        }
+        if (!best) return { H: null, inliers: 0, candidates: src.length };
+        let { H, count, flags } = best;
+        for (let refine = 0; refine < 2 && count >= 12; refine++) {
+          const inSrc = src.filter((_, i) => flags[i]);
+          const inDst = dst.filter((_, i) => flags[i]);
+          const refined = homographyLeastSquares(inSrc, inDst);
+          if (!refined) break;
+          const recounted = countInliers(refined);
+          H = refined;
+          count = recounted.count;
+          flags = recounted.flags;
+        }
+        return { H, inliers: count, candidates: src.length };
+      }
+
       let session = null;
 
       let db = null;
