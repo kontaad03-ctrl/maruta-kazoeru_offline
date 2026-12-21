@@ -250,6 +250,61 @@
         flex-wrap: wrap;
       }
       #dedupeTapBarText { flex: 1 1 220px; font-weight: bold; }
+      #dedupeSplit {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 21000;
+        background: #111;
+        flex-direction: column;
+      }
+      #dedupeSplitHeader {
+        background: #fff8e1;
+        border-bottom: 2px solid #f9a825;
+        padding: 8px 10px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      #dedupeSplitText { flex: 1 1 200px; font-weight: bold; font-size: 15px; }
+      #dedupeSplitHeader button { min-height: 40px; padding: 6px 12px; }
+      #dedupeSplitRun { background: #2e7d32; color: white; font-weight: bold; }
+      #dedupeSplitRun:disabled { background: #9e9e9e; }
+      .dedupePanel {
+        flex: 1 1 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        border-bottom: 3px solid #f9a825;
+      }
+      .dedupePanel.active { outline: 4px solid #ffeb3b; outline-offset: -4px; }
+      .dedupePanelLabel {
+        background: rgba(0,0,0,0.75);
+        color: white;
+        padding: 4px 10px;
+        font-size: 14px;
+        font-weight: bold;
+      }
+      .dedupePanelScroll { flex: 1 1 0; overflow: auto; -webkit-overflow-scrolling: touch; }
+      .dedupeImgWrap { position: relative; width: 100%; }
+      .dedupeImgWrap img { display: block; width: 100%; height: auto; }
+      .dedupeDot {
+        position: absolute;
+        width: 34px; height: 34px;
+        margin: -17px 0 0 -17px;
+        border-radius: 50%;
+        background: #ffeb3b;
+        border: 3px solid #d84315;
+        color: #d84315;
+        font-weight: bold;
+        font-size: 18px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        touch-action: none;
+        z-index: 2;
+      }
       #dedupeTapBar button { min-height: 42px; padding: 6px 14px; }
       #mobileHelpWindow {
         display: none;
@@ -1083,7 +1138,7 @@
           <br /><br />
           灰色マーカーは本数から除かれますが、削除はされません。タップすると復活し、もう一度タップすると重複に戻せます。
           <br /><br />
-          自動照合の自信が低いときは、両方の写真で同じ木口を3個ずつタップする方式に切り替わります。重なりは多めに（目安2割以上）撮ると安定します。
+          自動照合の自信が低いときは、2枚を上下に並べて見比べながら、同じ木口を同じ番号で3組タップする方式に切り替わります（タップ中はマーカーは表示されません）。点はドラッグで微調整でき、「🔍拡大」で大きくもできます。重なりは多めに（目安2割以上）撮ると安定します。
           <br /><br />
           「🚫除外」も今までどおり使えます。
         </div>
@@ -1172,6 +1227,32 @@
           <button type="button" onclick="runAutoDedupe()">🤖 自動で照合</button>
           <button type="button" onclick="startDedupeTap()">👆 3点タップで照合</button>
           <button type="button" onclick="closeDedupeDialog()">キャンセル</button>
+        </div>
+      </div>
+    </div>
+    <div id="dedupeSplit">
+      <div id="dedupeSplitHeader">
+        <span id="dedupeSplitText"></span>
+        <button type="button" onclick="toggleDedupeZoom()">🔍拡大</button>
+        <button type="button" onclick="undoDedupeTapPoint()">1つ戻す</button>
+        <button type="button" onclick="restartDedupeTap()">やり直し</button>
+        <button type="button" onclick="cancelDedupeTap()">キャンセル</button>
+        <button type="button" id="dedupeSplitRun" onclick="runDedupeTap()" disabled>照合する</button>
+      </div>
+      <div class="dedupePanel" id="dedupePanelCurrent">
+        <div class="dedupePanelLabel" id="dedupeLabelCurrent"></div>
+        <div class="dedupePanelScroll">
+          <div class="dedupeImgWrap" id="dedupeWrapCurrent">
+            <img id="dedupeImgCurrent" alt="" />
+          </div>
+        </div>
+      </div>
+      <div class="dedupePanel" id="dedupePanelTarget">
+        <div class="dedupePanelLabel" id="dedupeLabelTarget"></div>
+        <div class="dedupePanelScroll">
+          <div class="dedupeImgWrap" id="dedupeWrapTarget">
+            <img id="dedupeImgTarget" alt="" />
+          </div>
         </div>
       </div>
     </div>
@@ -1876,7 +1957,7 @@
           ctx.drawImage(img, 0, 0);
         }
         let ns = +nsize.value;
-        pts.forEach((p, i) => {
+        (dedupeTap ? [] : pts).forEach((p, i) => {
           ctx.strokeStyle = i === selected ? "orange" : p.dup ? "#757575" : p.border;
           ctx.lineWidth = i === selected ? 6 : 3;
           ctx.fillStyle = p.dup
@@ -1949,12 +2030,7 @@
           });
         }
         if (dedupeTap) {
-          const tapPts =
-            dedupeTap.phase === "current" && current === dedupeTap.currentIdx
-              ? dedupeTap.src
-              : dedupeTap.phase === "target" && current === dedupeTap.targetIdx
-                ? dedupeTap.dst
-                : [];
+          const tapPts = [];
           tapPts.forEach((q, i) => {
             ctx.strokeStyle = "#d84315";
             ctx.fillStyle = "#ffeb3b";
@@ -3630,91 +3706,175 @@
         );
       }
 
+      // 3点タップは2枚同時表示（上下分割・マーカー非表示）で行う。
+      // 見比べながら同じ木口を同じ番号でタップできる。
       function startDedupeTap(targetIdx) {
         const target = targetIdx === undefined ? dedupeTargetIndex() : targetIdx;
         if (!dedupeValidatePair(target)) return;
         closeDedupeDialog();
         dedupeTap = {
-          phase: "current",
           currentIdx: current,
           targetIdx: target,
           src: [],
           dst: [],
+          order: [],
+          zoom: false,
         };
-        switchTab(current);
-        updateDedupeTapBar();
-        draw();
+        document.getElementById("dedupeImgCurrent").src = photos[current].img.src;
+        document.getElementById("dedupeImgTarget").src = photos[target].img.src;
+        document.getElementById("dedupeLabelCurrent").textContent =
+          "今の写真（" + (current + 1) + "枚目）";
+        document.getElementById("dedupeLabelTarget").textContent =
+          "相手の写真（" + (target + 1) + "枚目）";
+        document.getElementById("dedupeSplit").style.display = "flex";
+        updateDedupeSplit();
       }
-      function updateDedupeTapBar() {
-        const bar = document.getElementById("dedupeTapBar");
-        if (!dedupeTap) {
-          bar.style.display = "none";
+      function dedupeNextSide() {
+        if (!dedupeTap) return null;
+        if (dedupeTap.src.length < 3 && dedupeTap.src.length <= dedupeTap.dst.length)
+          return "current";
+        if (dedupeTap.dst.length < 3) return "target";
+        return null;
+      }
+      function updateDedupeSplit() {
+        if (!dedupeTap) return;
+        const next = dedupeNextSide();
+        const text = document.getElementById("dedupeSplitText");
+        if (!next) {
+          text.textContent =
+            "👆 3組そろいました。番号が同じ木口同士になっているか見比べて、「照合する」を押してください。点はドラッグで微調整できます";
+        } else if (next === "current") {
+          text.textContent =
+            "👆 上の写真で、相手にも写っている木口をタップ（" +
+            (dedupeTap.src.length + 1) + "番目）。離れた場所を選ぶと安定します";
+        } else {
+          text.textContent =
+            "👆 下の写真で、上の" + dedupeTap.src.length +
+            "番と同じ木口をタップしてください";
+        }
+        document
+          .getElementById("dedupePanelCurrent")
+          .classList.toggle("active", next === "current");
+        document
+          .getElementById("dedupePanelTarget")
+          .classList.toggle("active", next === "target");
+        document.getElementById("dedupeSplitRun").disabled = !!next;
+        renderDedupeDots("current");
+        renderDedupeDots("target");
+      }
+      function renderDedupeDots(side) {
+        const wrap = document.getElementById(
+          side === "current" ? "dedupeWrapCurrent" : "dedupeWrapTarget",
+        );
+        wrap.querySelectorAll(".dedupeDot").forEach((d) => d.remove());
+        const photo =
+          photos[side === "current" ? dedupeTap.currentIdx : dedupeTap.targetIdx];
+        const list = side === "current" ? dedupeTap.src : dedupeTap.dst;
+        list.forEach((q, i) => {
+          const dot = document.createElement("div");
+          dot.className = "dedupeDot";
+          dot.textContent = String(i + 1);
+          dot.style.left = (q.x / photo.img.width) * 100 + "%";
+          dot.style.top = (q.y / photo.img.height) * 100 + "%";
+          dot.addEventListener("pointerdown", (event) => {
+            event.stopPropagation();
+            dot.setPointerCapture(event.pointerId);
+            const move = (ev) => {
+              const point = dedupeEventPoint(side, ev);
+              if (!point) return;
+              q.x = point.x;
+              q.y = point.y;
+              dot.style.left = (q.x / photo.img.width) * 100 + "%";
+              dot.style.top = (q.y / photo.img.height) * 100 + "%";
+            };
+            const up = () => {
+              dot.removeEventListener("pointermove", move);
+              dot.removeEventListener("pointerup", up);
+            };
+            dot.addEventListener("pointermove", move);
+            dot.addEventListener("pointerup", up);
+          });
+          wrap.appendChild(dot);
+        });
+      }
+      function dedupeEventPoint(side, event) {
+        const imgEl = document.getElementById(
+          side === "current" ? "dedupeImgCurrent" : "dedupeImgTarget",
+        );
+        const rect = imgEl.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+        const photo =
+          photos[side === "current" ? dedupeTap.currentIdx : dedupeTap.targetIdx];
+        const x = ((event.clientX - rect.left) / rect.width) * photo.img.width;
+        const y = ((event.clientY - rect.top) / rect.height) * photo.img.height;
+        if (x < 0 || y < 0 || x > photo.img.width || y > photo.img.height)
+          return null;
+        return { x, y };
+      }
+      function addDedupeSplitPoint(side, event) {
+        if (!dedupeTap) return;
+        if (dedupeNextSide() !== side) return;
+        const point = dedupeEventPoint(side, event);
+        if (!point) return;
+        (side === "current" ? dedupeTap.src : dedupeTap.dst).push(point);
+        dedupeTap.order.push(side);
+        updateDedupeSplit();
+      }
+      function undoDedupeTapPoint() {
+        if (!dedupeTap || !dedupeTap.order.length) return;
+        const side = dedupeTap.order.pop();
+        (side === "current" ? dedupeTap.src : dedupeTap.dst).pop();
+        updateDedupeSplit();
+      }
+      function toggleDedupeZoom() {
+        if (!dedupeTap) return;
+        dedupeTap.zoom = !dedupeTap.zoom;
+        const width = dedupeTap.zoom ? "220%" : "100%";
+        document.getElementById("dedupeWrapCurrent").style.width = width;
+        document.getElementById("dedupeWrapTarget").style.width = width;
+      }
+      function closeDedupeSplit() {
+        document.getElementById("dedupeSplit").style.display = "none";
+        document.getElementById("dedupeWrapCurrent").style.width = "100%";
+        document.getElementById("dedupeWrapTarget").style.width = "100%";
+      }
+      function runDedupeTap() {
+        if (!dedupeTap || dedupeNextSide()) return;
+        const src = dedupeTap.src;
+        const dst = dedupeTap.dst;
+        const targetIdx = dedupeTap.targetIdx;
+        dedupeTap = null;
+        closeDedupeSplit();
+        const H = affineFromThreePoints(src, dst);
+        if (!H) {
+          alert(
+            "3点が一直線に近いため照合できませんでした。離れた3点を選び直してください。",
+          );
+          draw();
           return;
         }
-        bar.style.display = "flex";
-        const text = document.getElementById("dedupeTapBarText");
-        if (dedupeTap.phase === "current") {
-          text.textContent =
-            "👆 今の写真で、相手の写真にも写っている木口を3個タップしてください（" +
-            dedupeTap.src.length + "/3）。離れた場所を選ぶと安定します";
-        } else {
-          text.textContent =
-            "👆 相手の写真で、さっきと同じ木口を同じ順番で3個タップしてください（" +
-            dedupeTap.dst.length + "/3）";
-        }
-      }
-      function addDedupeTapPoint(point) {
-        if (!dedupeTap) return;
-        if (dedupeTap.phase === "current") {
-          if (current !== dedupeTap.currentIdx) return;
-          dedupeTap.src.push({ x: point.x, y: point.y });
-          if (dedupeTap.src.length >= 3) {
-            dedupeTap.phase = "target";
-            switchTab(dedupeTap.targetIdx);
-          }
-        } else {
-          if (current !== dedupeTap.targetIdx) return;
-          dedupeTap.dst.push({ x: point.x, y: point.y });
-          if (dedupeTap.dst.length >= 3) {
-            const src = dedupeTap.src;
-            const dst = dedupeTap.dst;
-            const currentIdx = dedupeTap.currentIdx;
-            const targetIdx = dedupeTap.targetIdx;
-            dedupeTap = null;
-            updateDedupeTapBar();
-            switchTab(currentIdx);
-            const H = affineFromThreePoints(src, dst);
-            if (!H) {
-              alert(
-                "3点が一直線に近いため照合できませんでした。離れた3点を選び直してください。",
-              );
-              draw();
-              return;
-            }
-            applyDedupeTransform(H, targetIdx);
-            return;
-          }
-        }
-        updateDedupeTapBar();
-        draw();
+        applyDedupeTransform(H, targetIdx);
       }
       function restartDedupeTap() {
         if (!dedupeTap) return;
-        dedupeTap.phase = "current";
         dedupeTap.src = [];
         dedupeTap.dst = [];
-        switchTab(dedupeTap.currentIdx);
-        updateDedupeTapBar();
-        draw();
+        dedupeTap.order = [];
+        updateDedupeSplit();
       }
       function cancelDedupeTap() {
         if (!dedupeTap) return;
-        const currentIdx = dedupeTap.currentIdx;
         dedupeTap = null;
-        updateDedupeTapBar();
-        switchTab(currentIdx);
+        closeDedupeSplit();
         showMsg("3点タップ照合をキャンセルしました");
         draw();
+      }
+      // 旧・単画面タップ用の入口（分割画面へ誘導するだけ）
+      function updateDedupeTapBar() {
+        document.getElementById("dedupeTapBar").style.display = "none";
+      }
+      function addDedupeTapPoint(point) {
+        return;
       }
       function affineFromThreePoints(src, dst) {
         const [p0, p1, p2] = src;
@@ -3732,6 +3892,12 @@
         const rowY = solve(dst[0].y, dst[1].y, dst[2].y);
         return [rowX, rowY, [0, 0, 1]];
       }
+      document
+        .getElementById("dedupeWrapCurrent")
+        .addEventListener("click", (event) => addDedupeSplitPoint("current", event));
+      document
+        .getElementById("dedupeWrapTarget")
+        .addEventListener("click", (event) => addDedupeSplitPoint("target", event));
       function applyHomography(H, x, y) {
         const w = H[2][0] * x + H[2][1] * y + H[2][2];
         if (!w || !isFinite(w)) return null;
@@ -3799,12 +3965,12 @@
         const ixx = blur(sq(gx, gx));
         const iyy = blur(sq(gy, gy));
         const ixy = blur(sq(gx, gy));
-        // 8px四方のセルごとに一番強いコーナーだけ残す（高速な近似NMS）
-        const cell = 8;
+        // 4px四方のセルごとに一番強いコーナーだけ残す（高速な近似NMS）
+        const cell = 4;
         const cellsX = Math.ceil(w / cell);
         const bestInCell = new Map();
-        for (let y = 16; y < h - 16; y++) {
-          for (let x = 16; x < w - 16; x++) {
+        for (let y = 28; y < h - 28; y++) {
+          for (let x = 28; x < w - 28; x++) {
             const i = y * w + x;
             const trace = ixx[i] + iyy[i];
             const response =
@@ -3819,15 +3985,15 @@
         }
         const corners = [...bestInCell.values()]
           .sort((a, b) => b.response - a.response)
-          .slice(0, 500);
+          .slice(0, 1200);
         const points = [];
         const descriptors = [];
         for (const corner of corners) {
           const desc = new Float32Array(49);
           let k = 0;
           let mean = 0;
-          for (let dy = -12; dy <= 12; dy += 4) {
-            for (let dx = -12; dx <= 12; dx += 4) {
+          for (let dy = -24; dy <= 24; dy += 8) {
+            for (let dx = -24; dx <= 24; dx += 8) {
               const v = gray[(corner.y + dy) * w + (corner.x + dx)];
               desc[k++] = v;
               mean += v;
