@@ -308,20 +308,54 @@
       .dedupeImgWrap img { display: block; width: 100%; height: 100%; }
       .dedupeDot {
         position: absolute;
-        width: 34px; height: 34px;
-        margin: -17px 0 0 -17px;
         border-radius: 50%;
-        background: #ffeb3b;
+        background: rgba(255, 235, 59, 0.18);
         border: 3px solid #d84315;
-        color: #d84315;
-        font-weight: bold;
-        font-size: 18px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
+        transform: translate(-50%, -50%);
         touch-action: none;
         z-index: 2;
+        box-sizing: border-box;
       }
+      .dedupeDotCenter {
+        position: absolute;
+        left: 50%; top: 50%;
+        width: 6px; height: 6px;
+        margin: -3px 0 0 -3px;
+        border-radius: 50%;
+        background: #d84315;
+      }
+      .dedupeDotNum {
+        position: absolute;
+        right: -10px; top: -14px;
+        min-width: 20px; height: 20px;
+        padding: 0 2px;
+        border-radius: 10px;
+        background: #ffeb3b;
+        border: 2px solid #d84315;
+        color: #d84315;
+        font-weight: bold;
+        font-size: 14px;
+        line-height: 18px;
+        text-align: center;
+        box-sizing: border-box;
+      }
+      #dupFixBar {
+        display: none;
+        position: fixed;
+        left: 8px; right: 8px; bottom: 8px;
+        z-index: 19000;
+        background: rgba(255, 248, 225, 0.97);
+        border: 2px solid #f9a825;
+        border-radius: 10px;
+        padding: 10px 12px;
+        box-shadow: 0 2px 10px rgba(0,0,0,0.35);
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        font-weight: bold;
+      }
+      #dupFixBar button { min-height: 42px; padding: 6px 16px; font-weight: bold; }
+      .dupFixOn { background: #f9a825 !important; color: #000 !important; }
       #dedupeTapBar button { min-height: 42px; padding: 6px 14px; }
       #mobileHelpWindow {
         display: none;
@@ -810,6 +844,7 @@
       <button onclick="testInference()">🤖 自動検出</button>
       <button onclick="testInference(true)">🎯 高精度検出</button>
       <button onclick="openDedupeDialog()">🔗 重複を除く</button>
+      <button id="dupFixBtn" onclick="toggleDupFixMode()">🔗 重複修正</button>
       <button onclick="showHistory()">🕘履歴</button>
 
       <div class="help" id="helpPanel">
@@ -915,7 +950,9 @@
         <br />
         ・重複と判定されたマーカーは灰色になり、本数から除かれます（削除はされません）
         <br />
-        ・灰色マーカーをクリック／タップすると復活し、もう一度押すと重複に戻せます
+        ・結果を直すときは「🔗重複修正」モードにして、マーカーをタップすると青⇔灰色（重複）を切り替えられます（通常モードでは灰色マーカーのタップで復活／再設定もできます）
+        <br />
+        ・3点タップでは、タップした場所に一番近い丸太の中心へ吸着し、丸もその丸太の大きさで表示されます。指定した丸太自体は必ず重複になります
         <br />
         ・自動照合の自信が低いときは自動で除かず、両方の写真で同じ木口を3個ずつタップする方式に切り替わります
         <br />
@@ -1153,9 +1190,9 @@
 
           1枚に収まらない山を重なるように複数枚撮ったとき、右下の「☰」から「🔗重複」を押すと、直前の写真と重なっている丸太を自動で照合して灰色の印を付けます。
           <br /><br />
-          灰色マーカーは本数から除かれますが、削除はされません。タップすると復活し、もう一度タップすると重複に戻せます。
+          灰色マーカーは本数から除かれますが、削除はされません。結果を直すときは右下の「☰」から「🔗重複修正」を押すと修正モードになり、マーカーをタップするたびに青⇔灰色（重複）が切り替わります。「終了」で通常操作（移動・削除）に戻ります。
           <br /><br />
-          自動照合の自信が低いときは、2枚を左右に並べて見比べながら、同じ木口を同じ番号で3組タップする方式に切り替わります（タップ中はマーカーは表示されません）。点はドラッグで微調整でき、「🔍拡大」で大きくもできます。重なりは多めに（目安2割以上）撮ると安定します。
+          自動照合の自信が低いときは、2枚を左右に並べて見比べながら、同じ木口を同じ番号で3組タップする方式に切り替わります（タップ中はマーカーは表示されません）。タップした場所に一番近い丸太の中心へ吸着し、丸もその丸太の大きさで表示されます。指定した丸太自体は必ず重複になります。点はドラッグで微調整でき、「🔍拡大」で大きくもできます。重なりは多めに（目安2割以上）撮ると安定します。
           <br /><br />
           「🚫除外」も今までどおり使えます。
         </div>
@@ -1275,6 +1312,10 @@
       </div>
       </div>
     </div>
+    <div id="dupFixBar">
+      <span style="flex:1 1 220px">🔗 重複修正モード：マーカーをタップすると青⇔灰色（重複）を切り替えます</span>
+      <button type="button" onclick="toggleDupFixMode()">終了</button>
+    </div>
     <div id="dedupeTapBar">
       <span id="dedupeTapBarText"></span>
       <button type="button" onclick="restartDedupeTap()">やり直し</button>
@@ -1352,6 +1393,17 @@
           🔗
           <br />
           重複
+        </button>
+
+        <button
+          onclick="
+            toggleDupFixMode();
+            closeMobileToolbar();
+          "
+        >
+          🔗
+          <br />
+          重複修正
         </button>
 
         <button
@@ -1449,6 +1501,8 @@
 
       // 複数枚の重複除去（3点タップ照合の状態）
       let dedupeTap = null;
+      // 重複修正モード（青⇔灰色をタップで切り替える。通常の移動・削除と競合しないよう明示モードにする）
+      let dupFixMode = false;
 
       function activeCount(photo) {
         return photo.pts.filter((q) => !q.dup).length;
@@ -1700,6 +1754,39 @@
           currentPolygon = [];
         }
         showMsg(polygonMode ? "🔺 ポリゴン除外モード" : "通常モード");
+      }
+      function toggleDupFixMode() {
+        dupFixMode = !dupFixMode;
+        if (dupFixMode) {
+          excludeMode = false;
+          polygonMode = false;
+          currentPolygon = [];
+        }
+        document.getElementById("dupFixBar").style.display = dupFixMode
+          ? "flex"
+          : "none";
+        const btn = document.getElementById("dupFixBtn");
+        if (btn) btn.classList.toggle("dupFixOn", dupFixMode);
+        showMsg(
+          dupFixMode
+            ? "🔗 重複修正モード：マーカーをタップで青⇔灰色"
+            : "通常モード",
+          dupFixMode ? 0 : undefined,
+        );
+        draw();
+      }
+      function toggleDupAt(idx) {
+        if (idx < 0 || !pts[idx]) return;
+        history.push(JSON.stringify(pts));
+        pts[idx].dup = !pts[idx].dup;
+        pts[idx].wasDup = true;
+        selected = idx;
+        showMsg(
+          pts[idx].dup
+            ? "🔗 重複にしました（本数から除きます）"
+            : "✅ 重複を復活しました（本数に入れます）",
+        );
+        draw();
       }
       function startPolygonMode() {
         polygonMode = true;
@@ -2201,6 +2288,7 @@
           addDedupeTapPoint(pos(e));
           return;
         }
+        if (dupFixMode) return;
         if (polygonMode && e.button === 0) {
           currentPolygon.push(pos(e));
           draw();
@@ -2227,6 +2315,16 @@
           return;
         }
         if (dedupeTap) {
+          return;
+        }
+        if (dupFixMode && e.button === 0) {
+          const clickPos = pos(e);
+          const near = nearest(clickPos);
+          if (near.idx >= 0) {
+            const box = estimateBoxSize(photos[current], pts[near.idx]);
+            const radius = Math.max(24, ((box.w + box.h) / 2) * 0.6);
+            if (near.dist <= radius * radius) toggleDupAt(near.idx);
+          }
           return;
         }
         if (polygonMode) {
@@ -2439,7 +2537,7 @@
               const idx = markerIndexAtTouch(event.touches[0]);
               touchStartMarkerIdx = idx;
 
-              if (idx >= 0) {
+              if (idx >= 0 && !dupFixMode) {
                 suppressContextMenuUntil = Date.now() + 1200;
                 cancelTouchDragTimer();
                 touchDragTimer = setTimeout(() => {
@@ -2649,19 +2747,10 @@
             const now = Date.now();
             touchStartMarkerIdx = -1;
 
-            if (pts[idx] && (pts[idx].dup || pts[idx].wasDup)) {
-              history.push(JSON.stringify(pts));
-              pts[idx].dup = !pts[idx].dup;
-              pts[idx].wasDup = true;
-              selected = idx;
+            if (pts[idx] && (dupFixMode || pts[idx].dup || pts[idx].wasDup)) {
               lastMarkerTapIdx = -1;
               lastMarkerTapTime = 0;
-              showMsg(
-                pts[idx].dup
-                  ? "🔗 重複に戻しました（本数から除きます）"
-                  : "✅ 重複を復活しました（本数に入れます）",
-              );
-              draw();
+              toggleDupAt(idx);
               return;
             }
 
@@ -3682,39 +3771,43 @@
       }
 
       // H: 今の写真の座標 → 相手の写真の座標
-      function applyDedupeTransform(H, targetIdx) {
+      // forceIdxs: 3点タップで指定した丸太（必ず重複にする）
+      function applyDedupeTransform(H, targetIdx, forceIdxs) {
         const photo = photos[current];
         const target = photos[targetIdx];
         const beforeTotal = totalActiveCount();
-        const candidates = [];
+        const toFlagSet = new Set(forceIdxs || []);
         photo.pts.forEach((p, i) => {
-          if (p.dup) return;
+          if (p.dup || toFlagSet.has(i)) return;
           const mapped = applyHomography(H, p.x, p.y);
           if (!mapped) return;
           let bestIdx = -1;
           let bestDist = Infinity;
+          let secondDist = Infinity;
           target.pts.forEach((q, j) => {
             const d = Math.hypot(q.x - mapped.x, q.y - mapped.y);
             if (d < bestDist) {
+              secondDist = bestDist;
               bestDist = d;
               bestIdx = j;
+            } else if (d < secondDist) {
+              secondDist = d;
             }
           });
+          if (bestIdx < 0) return;
+          // 許容距離は固定値ではなく、その丸太の大きさ（枠サイズ）基準。
+          // 写真ごとに丸太の見かけの大きさが違うため。
           const box = estimateBoxSize(photo, p);
-          const diameter = (box.w + box.h) / 2;
-          const tolerance = Math.max(12, diameter * 0.45);
-          if (bestIdx >= 0 && bestDist <= tolerance) {
-            candidates.push({ dist: bestDist, i, j: bestIdx });
+          const tBox = estimateBoxSize(target, target.pts[bestIdx]);
+          const diameter = Math.max((box.w + box.h) / 2, (tBox.w + tBox.h) / 2);
+          const tolerance = Math.max(14, diameter * 0.65);
+          // 近くの別の丸太と紛らわしい位置（2番目とほぼ同じ距離）は除かない。
+          // 同じ相手に複数のマーカーが対応しても全部除く（1対1に絞ると取りこぼす）。
+          if (bestDist <= tolerance && bestDist <= secondDist * 0.8) {
+            toFlagSet.add(i);
           }
         });
-        candidates.sort((a, b) => a.dist - b.dist);
-        const usedTarget = new Set();
-        const toFlag = [];
-        for (const c of candidates) {
-          if (usedTarget.has(c.j)) continue;
-          usedTarget.add(c.j);
-          toFlag.push(c.i);
-        }
+        const toFlag = [...toFlagSet].filter((i) => photo.pts[i] && !photo.pts[i].dup);
         if (toFlag.length) {
           history.push(JSON.stringify(pts));
           toFlag.forEach((i) => {
@@ -3728,7 +3821,7 @@
           "🔗 重複" + toFlag.length + "本を除きました（合計" +
             beforeTotal + "本→" + afterTotal + "本）" +
             (toFlag.length
-              ? "。灰色マーカーをタップすると復活できます"
+              ? "。直すときは「🔗重複修正」で青⇔灰色を切り替えられます"
               : ""),
           8000,
         );
@@ -3795,6 +3888,32 @@
         renderDedupeDots("current");
         renderDedupeDots("target");
       }
+      // タップ位置を一番近いマーカーの中心へ吸着させる。
+      // 吸着範囲はその丸太の大きさ（枠サイズ）基準で、写真ごとに合わせる。
+      function snapDedupePoint(side, point) {
+        const photo =
+          photos[side === "current" ? dedupeTap.currentIdx : dedupeTap.targetIdx];
+        let bestIdx = -1;
+        let bestDist = Infinity;
+        photo.pts.forEach((q, i) => {
+          const d = Math.hypot(q.x - point.x, q.y - point.y);
+          if (d < bestDist) {
+            bestDist = d;
+            bestIdx = i;
+          }
+        });
+        if (bestIdx < 0) return { x: point.x, y: point.y, markerIdx: -1 };
+        const box = estimateBoxSize(photo, photo.pts[bestIdx]);
+        const diameter = (box.w + box.h) / 2;
+        if (bestDist <= Math.max(20, diameter * 0.75)) {
+          return {
+            x: photo.pts[bestIdx].x,
+            y: photo.pts[bestIdx].y,
+            markerIdx: bestIdx,
+          };
+        }
+        return { x: point.x, y: point.y, markerIdx: -1 };
+      }
       function renderDedupeDots(side) {
         const wrap = document.getElementById(
           side === "current" ? "dedupeWrapCurrent" : "dedupeWrapTarget",
@@ -3806,7 +3925,27 @@
         list.forEach((q, i) => {
           const dot = document.createElement("div");
           dot.className = "dedupeDot";
-          dot.textContent = String(i + 1);
+          const center = document.createElement("span");
+          center.className = "dedupeDotCenter";
+          const num = document.createElement("span");
+          num.className = "dedupeDotNum";
+          num.textContent = String(i + 1);
+          dot.appendChild(center);
+          dot.appendChild(num);
+          // 丸の大きさはその丸太1本分の大きさに合わせる（写真ごとに違う）。
+          // 近くにマーカーがなければ、その写真のマーカーの中央値サイズを使う。
+          const ref =
+            q.markerIdx >= 0 && photo.pts[q.markerIdx]
+              ? photo.pts[q.markerIdx]
+              : q;
+          const box = estimateBoxSize(photo, ref);
+          const diameter = (box.w + box.h) / 2;
+          const displayScale = wrap.clientWidth
+            ? wrap.clientWidth / photo.img.width
+            : 0;
+          const sizePx = Math.max(18, Math.min(90, diameter * displayScale));
+          dot.style.width = sizePx + "px";
+          dot.style.height = sizePx + "px";
           dot.style.left = (q.x / photo.img.width) * 100 + "%";
           dot.style.top = (q.y / photo.img.height) * 100 + "%";
           dot.addEventListener("pointerdown", (event) => {
@@ -3823,6 +3962,11 @@
             const up = () => {
               dot.removeEventListener("pointermove", move);
               dot.removeEventListener("pointerup", up);
+              const snapped = snapDedupePoint(side, q);
+              q.x = snapped.x;
+              q.y = snapped.y;
+              q.markerIdx = snapped.markerIdx;
+              renderDedupeDots(side);
             };
             dot.addEventListener("pointermove", move);
             dot.addEventListener("pointerup", up);
@@ -3849,7 +3993,9 @@
         if (dedupeNextSide() !== side) return;
         const point = dedupeEventPoint(side, event);
         if (!point) return;
-        (side === "current" ? dedupeTap.src : dedupeTap.dst).push(point);
+        (side === "current" ? dedupeTap.src : dedupeTap.dst).push(
+          snapDedupePoint(side, point),
+        );
         dedupeTap.order.push(side);
         updateDedupeSplit();
       }
@@ -3916,7 +4062,11 @@
           draw();
           return;
         }
-        applyDedupeTransform(H, targetIdx);
+        // タップで指定した丸太自体は必ず重複にする
+        const forceIdxs = src
+          .map((q) => q.markerIdx)
+          .filter((idx) => idx !== undefined && idx >= 0);
+        applyDedupeTransform(H, targetIdx, forceIdxs);
       }
       function restartDedupeTap() {
         if (!dedupeTap) return;
