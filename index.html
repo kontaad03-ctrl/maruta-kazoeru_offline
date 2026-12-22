@@ -845,6 +845,7 @@
       <button onclick="testInference(true)">🎯 高精度検出</button>
       <button onclick="openDedupeDialog()">🔗 重複を除く</button>
       <button id="dupFixBtn" onclick="toggleDupFixMode()">🔗 重複修正</button>
+      <button onclick="deleteDupMarkers()">🗑 灰色を一括削除</button>
       <button onclick="createPanorama()">🖼 パノラマ作成</button>
       <button onclick="showHistory()">🕘履歴</button>
 
@@ -1431,6 +1432,17 @@
 
         <button
           onclick="
+            deleteDupMarkers();
+            closeMobileToolbar();
+          "
+        >
+          🗑
+          <br />
+          灰色削除
+        </button>
+
+        <button
+          onclick="
             createPanorama();
             closeMobileToolbar();
           "
@@ -1563,7 +1575,25 @@
         return photo.pts.filter(isCheckMarker).length;
       }
       function totalActiveCount() {
-        return photos.reduce((sum, photo) => sum + activeCount(photo), 0);
+        const hasPanorama = photos.some((photo) => photo.isPanorama);
+        return photos.reduce(
+          (sum, photo) =>
+            sum + (hasPanorama && photo.usedInPanorama ? 0 : activeCount(photo)),
+          0,
+        );
+      }
+      function deleteDupMarkers() {
+        const photo = photos[current];
+        if (!photo) return;
+        const n = dupCount(photo);
+        if (!n) { alert("この写真に灰色（重複）マーカーはありません。"); return; }
+        if (!confirm("この写真の灰色（重複）マーカー" + n + "本を一括削除します。よろしいですか？")) return;
+        photo.pts = photo.pts.filter((q) => !q.dup);
+        pts = photo.pts;
+        selected = -1;
+        draw();
+        if (typeof updateTabs === "function") updateTabs();
+        showMsg("灰色マーカー" + n + "本を削除しました。");
       }
       let history = [];
 
@@ -3019,6 +3049,7 @@
               excludePolygons: photo.excludePolygons,
 
               isPanorama: !!photo.isPanorama,
+              usedInPanorama: !!photo.usedInPanorama,
             };
           });
 
@@ -3108,6 +3139,7 @@
             excludeRects: p.excludeRects,
             excludePolygons: p.excludePolygons,
             isPanorama: !!p.isPanorama,
+            usedInPanorama: !!p.usedInPanorama,
           });
         }
         confThreshold.value = projectData.confidence;
@@ -4662,6 +4694,72 @@
         return moved;
       }
 
+      function choosePanoramaOrder(sources) {
+        return new Promise((resolve) => {
+          const order = sources.slice();
+          const useSet = new Set(order);
+          const overlay = document.createElement("div");
+          overlay.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box;";
+          const box = document.createElement("div");
+          box.style.cssText = "background:#fff;border-radius:10px;padding:16px;max-width:720px;width:100%;max-height:90vh;overflow:auto;box-sizing:border-box;";
+          const title = document.createElement("div");
+          title.textContent = "写真の順番（左から右）を確認してください";
+          title.style.cssText = "font-weight:bold;margin-bottom:4px;";
+          const note = document.createElement("div");
+          note.textContent = "← → で並び替え、「使う」で使う写真を選べます。元の写真とマーカーはそのまま残ります。";
+          note.style.cssText = "font-size:13px;color:#555;margin-bottom:12px;";
+          const list = document.createElement("div");
+          list.style.cssText = "display:flex;gap:10px;overflow-x:auto;padding-bottom:8px;";
+          function render() {
+            list.textContent = "";
+            order.forEach((photo, idx) => {
+              const item = document.createElement("div");
+              item.style.cssText = "flex:0 0 auto;text-align:center;";
+              const num = document.createElement("div");
+              num.textContent = String(idx + 1);
+              num.style.cssText = "font-weight:bold;font-size:18px;margin-bottom:4px;";
+              const thumb = document.createElement("img");
+              thumb.src = photo.img.src;
+              thumb.style.cssText = "width:140px;height:105px;object-fit:cover;border-radius:6px;border:1px solid #ccc;display:block;";
+              const useLabel = document.createElement("label");
+              useLabel.style.cssText = "display:block;margin-top:6px;font-size:13px;";
+              const useCheck = document.createElement("input");
+              useCheck.type = "checkbox";
+              useCheck.checked = useSet.has(photo);
+              useCheck.onchange = () => { if (useCheck.checked) useSet.add(photo); else useSet.delete(photo); thumb.style.opacity = useCheck.checked ? "1" : "0.35"; };
+              thumb.style.opacity = useCheck.checked ? "1" : "0.35";
+              useLabel.append(useCheck, document.createTextNode(" 使う"));
+              const btns = document.createElement("div");
+              btns.style.cssText = "margin-top:6px;display:flex;gap:6px;justify-content:center;";
+              const left = document.createElement("button");
+              left.textContent = "←";
+              left.disabled = idx === 0;
+              left.onclick = () => { const t = order[idx - 1]; order[idx - 1] = order[idx]; order[idx] = t; render(); };
+              const right = document.createElement("button");
+              right.textContent = "→";
+              right.disabled = idx === order.length - 1;
+              right.onclick = () => { const t = order[idx + 1]; order[idx + 1] = order[idx]; order[idx] = t; render(); };
+              btns.append(left, right);
+              item.append(num, thumb, useLabel, btns);
+              list.append(item);
+            });
+          }
+          render();
+          const actions = document.createElement("div");
+          actions.style.cssText = "display:flex;gap:10px;justify-content:flex-end;margin-top:12px;";
+          const cancel = document.createElement("button");
+          cancel.textContent = "キャンセル";
+          cancel.onclick = () => { overlay.remove(); resolve(null); };
+          const ok = document.createElement("button");
+          ok.textContent = "この順で作成";
+          ok.style.cssText = "font-weight:bold;";
+          ok.onclick = () => { const chosen = order.filter((photo) => useSet.has(photo)); if (chosen.length < 2) { alert("パノラマに使う写真を2枚以上選んでください。"); return; } overlay.remove(); resolve(chosen); };
+          actions.append(cancel, ok);
+          box.append(title, note, list, actions);
+          overlay.append(box);
+          document.body.append(overlay);
+        });
+      }
       async function createPanorama() {
         if (panoramaRunning || inferenceRunning) return;
         let sources = photos.filter((p) => !p.isPanorama);
@@ -4670,16 +4768,9 @@
           alert("パノラマを作るには、重なるように撮った写真を2枚以上読み込んでください。");
           return;
         }
-        if (
-          !confirm(
-            "読み込んだ" + sources.length +
-              "枚を、左から右の順に並んでいるものとしてつなぎ、" +
-              "パノラマ写真を新しい写真として追加します。\n" +
-              "元の写真とマーカーはそのまま残ります。よろしいですか？",
-          )
-        ) {
-          return;
-        }
+        const ordered = await choosePanoramaOrder(sources);
+        if (!ordered) return;
+        sources = ordered;
         panoramaRunning = true;
         const tick = () =>
           new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -4950,6 +5041,7 @@
             excludePolygons: [],
             isPanorama: true,
           };
+          sources.forEach((photo) => { photo.usedInPanorama = true; });
           photos.push(panoPhoto);
           switchTab(photos.length - 1);
           panoramaRunning = false;
