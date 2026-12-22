@@ -3480,7 +3480,10 @@
         )
           return null;
         // パノラマは合成画像のため学習データに入れない（元写真側を入れる）
-        const targetPhotos = photos.filter((photo) => !photo.isPanorama);
+        // マーカーのない写真は「丸太なし」と教えてしまうため入れない
+        const targetPhotos = photos.filter(
+          (photo) => !photo.isPanorama && photo.pts.length > 0,
+        );
         if (!targetPhotos.length) return null;
         const suspiciousByPhoto = targetPhotos.map((photo) =>
           findSuspiciousMarkers(photo),
