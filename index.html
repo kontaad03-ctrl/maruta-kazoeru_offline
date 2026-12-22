@@ -845,6 +845,7 @@
       <button onclick="testInference(true)">🎯 高精度検出</button>
       <button onclick="openDedupeDialog()">🔗 重複を除く</button>
       <button id="dupFixBtn" onclick="toggleDupFixMode()">🔗 重複修正</button>
+      <button onclick="createPanorama()">🖼 パノラマ作成</button>
       <button onclick="showHistory()">🕘履歴</button>
 
       <div class="help" id="helpPanel">
@@ -959,6 +960,20 @@
         ・重なりは多めに（目安2割以上）撮ると照合が安定します
         <br />
         ・矩形・ポリゴン除外は今までどおり使えます
+
+        <br /><br />
+
+        <b>■ パノラマ作成</b>
+        <br />
+        ・1枚に収まらない山を重なるように複数枚撮り、左から右の順に読み込んで「🖼パノラマ作成」を押すと、つないだ1枚が新しい写真として追加されます（元の写真は残ります）
+        <br />
+        ・マーカーは各元写真で検出して（検出済みの写真はそのマーカーを使います）パノラマ上へ移します。横長画像へ直接検出すると木口が縮んで見落としが増えるためです。重なった丸太は灰色になり本数から除かれます（「🔗重複修正」で青⇔灰色を切り替えられます）
+        <br />
+        ・どの丸太が数えられているか全体で見渡せるので、見落とし・誤検出をその場で直せます。橙色の太い枠は「要確認」（信頼度が低い、統合が境界判定、重なり領域で1枚だけ検出、など）です。まずそこを確認してください。本数は「確定＋要確認」の内訳で表示されます
+        <br />
+        ・重なりは多めに（目安2割以上）、同じ高さ・同じ距離で撮ると合成が安定します。照合の自信が低い場合は中止し、理由を表示します
+        <br />
+        ・パノラマ写真も通常どおり手直し・保存・CSV・学習データ出力が使えます
 
         <br /><br />
 
@@ -1198,6 +1213,14 @@
         </div>
 
         <div class="mobileHelpSection">
+          <b>🖼 パノラマ作成</b>
+
+          重なるように撮った写真を左から右の順に読み込み、右下の「☰」から「🖼パノラマ」を押すと、つないだ1枚が新しい写真として追加されます。マーカーは各元写真で検出してパノラマ上へ移し、重なった丸太は灰色（本数から除外）になります。元の写真は残ります。
+          <br /><br />
+          橙色の太い枠は「要確認」（信頼度が低い、統合が境界判定、など）です。まずそこを確認してください。重なりは多めに（目安2割以上）撮ると安定します。
+        </div>
+
+        <div class="mobileHelpSection">
           <b>⚙ 設定等</b>
 
           左上の「⚙」は表示設定、右下の「☰」は読込・検出・保存などの操作メニューです。
@@ -1408,6 +1431,17 @@
 
         <button
           onclick="
+            createPanorama();
+            closeMobileToolbar();
+          "
+        >
+          🖼
+          <br />
+          パノラマ
+        </button>
+
+        <button
+          onclick="
             saveProject();
             closeMobileToolbar();
           "
@@ -1499,6 +1533,12 @@
 
       let showNumber = true;
 
+      // 低信頼マーカー（橙色の太枠）の閾値。実写真3枚の元写真検出では
+      // conf<0.5が483本中8本、conf<0.4では3本で、空への誤検出は0.25〜0.31
+      // だった。0.5だとパノラマ全体検出時に92〜104本と多すぎて確認の
+      // 役に立たなかったため、「要確認」が少数になる0.4にする。
+      const LOW_CONF_THRESHOLD = 0.4;
+
       // 複数枚の重複除去（3点タップ照合の状態）
       let dedupeTap = null;
       // 重複修正モード（青⇔灰色をタップで切り替える。通常の移動・削除と競合しないよう明示モードにする）
@@ -1509,6 +1549,18 @@
       }
       function dupCount(photo) {
         return photo.pts.filter((q) => q.dup).length;
+      }
+      // 要確認 = 低信頼、またはパノラマ統合で境界判定になったマーカー
+      function isCheckMarker(q) {
+        return (
+          !q.dup &&
+          (q.check ||
+            (q.conf != null && q.conf < LOW_CONF_THRESHOLD &&
+              q.source === "auto"))
+        );
+      }
+      function checkCount(photo) {
+        return photo.pts.filter(isCheckMarker).length;
       }
       function totalActiveCount() {
         return photos.reduce((sum, photo) => sum + activeCount(photo), 0);
@@ -2064,8 +2116,10 @@
         }
         let ns = +nsize.value;
         (dedupeTap ? [] : pts).forEach((p, i) => {
-          ctx.strokeStyle = i === selected ? "orange" : p.dup ? "#757575" : p.border;
-          ctx.lineWidth = i === selected ? 6 : 3;
+          const lowConf = isCheckMarker(p);
+          ctx.strokeStyle =
+            i === selected ? "orange" : p.dup ? "#757575" : lowConf ? "#e65100" : p.border;
+          ctx.lineWidth = i === selected || lowConf ? 6 : 3;
           ctx.fillStyle = p.dup
             ? "rgba(158,158,158,0.75)"
             : p.fill === "transparent" ? "rgba(0,0,0,0)" : p.fill;
@@ -2164,8 +2218,13 @@
         }
         ctx.restore();
         const dupHere = photos[current] ? dupCount(photos[current]) : 0;
+        const checkHere = photos[current] ? checkCount(photos[current]) : 0;
         photoCount.textContent =
           "この写真:" + (pts.length - dupHere) + "本" +
+          (checkHere
+            ? "（確定" + (pts.length - dupHere - checkHere) +
+              "＋要確認" + checkHere + "）"
+            : "") +
           (dupHere ? "（重複" + dupHere + "本を除く）" : "");
 
         count.textContent = "全写真合計:" + totalActiveCount() + "本";
@@ -2958,6 +3017,8 @@
               excludeRects: photo.excludeRects,
 
               excludePolygons: photo.excludePolygons,
+
+              isPanorama: !!photo.isPanorama,
             };
           });
 
@@ -3046,6 +3107,7 @@
             pts: p.pts,
             excludeRects: p.excludeRects,
             excludePolygons: p.excludePolygons,
+            isPanorama: !!p.isPanorama,
           });
         }
         confThreshold.value = projectData.confidence;
@@ -4380,6 +4442,566 @@
         return { H, inliers: count, candidates: src.length };
       }
 
+      // ---- パノラマ合成（自前実装・完全オフライン） ----
+      // 既存の特徴点照合で得たホモグラフィで各写真を基準写真の座標系へ
+      // ワープし、端に近いほど重みを落とすフェザーブレンドでつなぐ。
+      // OpenCV.js等の外部ライブラリは使わない。
+      let panoramaRunning = false;
+
+      function multiplyHomography(A, B) {
+        const out = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+        for (let r = 0; r < 3; r++) {
+          for (let c = 0; c < 3; c++) {
+            out[r][c] =
+              A[r][0] * B[0][c] + A[r][1] * B[1][c] + A[r][2] * B[2][c];
+          }
+        }
+        return out;
+      }
+
+      function invertHomography(H) {
+        const [a, b, c] = H[0];
+        const [d, e, f] = H[1];
+        const [g, h, i] = H[2];
+        const A = e * i - f * h;
+        const B = -(d * i - f * g);
+        const C = d * h - e * g;
+        const det = a * A + b * B + c * C;
+        if (!det || !isFinite(det)) return null;
+        return [
+          [A / det, -(b * i - c * h) / det, (b * f - c * e) / det],
+          [B / det, (a * i - c * g) / det, -(a * f - c * d) / det],
+          [C / det, -(a * h - b * g) / det, (a * e - b * d) / det],
+        ];
+      }
+
+      // 指定した写真に通常の自動検出をかけ、マーカーとして保存する。
+      // testInference と同じ形の pts を作る（表示中の写真は切り替えない）。
+      async function detectPhotoMarkers(photo) {
+        const found = applyNms(await runDetection(null, null, photo));
+        photo.pts = found.map((q) => ({
+          x: q.x,
+          y: q.y,
+          size: +msize.value,
+          fill: fillColor,
+          border: borderColor,
+          conf: q.conf,
+          boxW: q.w,
+          boxH: q.h,
+          source: "auto",
+        }));
+        return photo.pts;
+      }
+
+      /*
+       * 元写真のマーカーをパノラマ座標へ移し、重なりを灰色（dup）にする。
+       * 横長パノラマへ直接検出すると入力が縮んで見落としが増える
+       * （実写真3枚で341本）ため、検出は元写真の精度のまま使う。
+       * 重複統合の条件:
+       *   - 異なる元写真に由来するマーカー同士のみ、1対1に縛る
+       *     （密集した小径木の誤統合を防ぐ）
+       *   - 距離は絶対ピクセルではなく丸太径に対する相対値（径×0.4）。
+       *     実写真3枚では統合ペアの相対距離は大半が0.3以下で、
+       *     0.4を超えるのは端の部分検出1件だけだった
+       *   - 2番目に近い丸太と紛らわしい位置は統合しない
+       * 残す側の座標は、信頼度が高く元写真の中央に近く、基準写真に
+       * 近い写真のマーカーを優先する（単純平均はしない）。
+       * 要確認（橙色）にするもの:
+       *   - 低信頼マーカー（isCheckMarker側で判定）
+       *   - 統合距離が境界（相対距離0.3超）だったペアの残した側
+       *   - 統合はしなかったが別写真のマーカーが径×0.65以内にあるもの
+       *     （二重計数の疑い）
+       *   - 重なり領域内（相手写真の写る範囲の内側）なのに
+       *     1枚でしか検出されなかったもの（見落とし・誤検出の疑い）
+       */
+      function transferMarkersToPanorama(sources, HtoRef, toOut, outW, outH, ref) {
+        const moved = [];
+        const footprints = sources.map((photo, i) => {
+          const Hout = multiplyHomography(toOut, HtoRef[i]);
+          const w = photo.img.naturalWidth || photo.img.width;
+          const h = photo.img.naturalHeight || photo.img.height;
+          return [[0, 0], [w, 0], [w, h], [0, h]]
+            .map(([x, y]) => applyHomography(Hout, x, y))
+            .filter(Boolean);
+        });
+        sources.forEach((photo, i) => {
+          const Hout = multiplyHomography(toOut, HtoRef[i]);
+          const sw = photo.img.naturalWidth || photo.img.width;
+          const sh = photo.img.naturalHeight || photo.img.height;
+          photo.pts.forEach((q) => {
+            const c = applyHomography(Hout, q.x, q.y);
+            if (!c || c.x < 0 || c.y < 0 || c.x > outW || c.y > outH) return;
+            const box = estimateBoxSize(photo, q);
+            const corners = [
+              [q.x - box.w / 2, q.y - box.h / 2],
+              [q.x + box.w / 2, q.y - box.h / 2],
+              [q.x + box.w / 2, q.y + box.h / 2],
+              [q.x - box.w / 2, q.y + box.h / 2],
+            ]
+              .map(([x, y]) => applyHomography(Hout, x, y))
+              .filter(Boolean);
+            let boxW = box.w;
+            let boxH = box.h;
+            if (corners.length === 4) {
+              const xs = corners.map((v) => v.x);
+              const ys = corners.map((v) => v.y);
+              boxW = Math.max(...xs) - Math.min(...xs);
+              boxH = Math.max(...ys) - Math.min(...ys);
+            }
+            const edge = applyHomography(Hout, q.x + (q.size || 15), q.y);
+            const size = edge
+              ? Math.max(5, Math.hypot(edge.x - c.x, edge.y - c.y))
+              : q.size || 15;
+            // 元写真の中央からの距離（0=中央、約0.7=隅）
+            const centerDist = Math.hypot(
+              (q.x - sw / 2) / sw,
+              (q.y - sh / 2) / sh,
+            );
+            moved.push({
+              x: c.x,
+              y: c.y,
+              size,
+              fill: q.fill || fillColor,
+              border: q.border || borderColor,
+              conf: q.conf,
+              boxW,
+              boxH,
+              source: q.source,
+              panoSource: i,
+              panoCenterDist: centerDist,
+            });
+          });
+        });
+        // 残す側の優先順位: 信頼度が高く、中央寄りで、基準写真に近いもの
+        const quality = (q) =>
+          (q.conf != null ? q.conf : 0.8) -
+          0.15 * Math.abs(q.panoSource - ref) -
+          0.25 * q.panoCenterDist;
+        const order = moved
+          .map((q, idx) => idx)
+          .sort((a, b) => quality(moved[b]) - quality(moved[a]));
+        const kept = [];
+        const absorbedFrom = new Map(); // 残したマーカー -> 統合した元写真の集合
+        order.forEach((idx) => {
+          const q = moved[idx];
+          let best = null;
+          let bestDist = Infinity;
+          let secondDist = Infinity;
+          kept.forEach((k) => {
+            if (k.panoSource === q.panoSource) return;
+            // 1対1: 同じ元写真からは1本までしか統合しない
+            const absorbed = absorbedFrom.get(k);
+            if (absorbed && absorbed.has(q.panoSource)) return;
+            const d = Math.hypot(k.x - q.x, k.y - q.y);
+            if (d < bestDist) {
+              secondDist = bestDist;
+              bestDist = d;
+              best = k;
+            } else if (d < secondDist) {
+              secondDist = d;
+            }
+          });
+          if (best) {
+            const diameter = Math.max(
+              (q.boxW + q.boxH) / 2,
+              (best.boxW + best.boxH) / 2,
+            );
+            const relDist = bestDist / diameter;
+            if (
+              bestDist <= Math.max(14, diameter * 0.4) &&
+              bestDist <= secondDist * 0.8
+            ) {
+              q.dup = true;
+              q.wasDup = true;
+              if (!absorbedFrom.has(best)) absorbedFrom.set(best, new Set());
+              absorbedFrom.get(best).add(q.panoSource);
+              // 境界ギリギリの統合は、残した側を要確認にする
+              if (relDist > 0.3) best.check = true;
+              return;
+            }
+            // 統合はしないが近い別写真マーカーがある = 二重計数の疑い
+            if (relDist <= 0.65) q.check = true;
+          }
+          kept.push(q);
+        });
+        // 重なり領域内なのに1枚でしか検出されなかったものを要確認に
+        const distToSegment = (px, py, a, b) => {
+          const vx = b.x - a.x;
+          const vy = b.y - a.y;
+          const len2 = vx * vx + vy * vy || 1;
+          const t = Math.max(
+            0,
+            Math.min(1, ((px - a.x) * vx + (py - a.y) * vy) / len2),
+          );
+          return Math.hypot(px - (a.x + vx * t), py - (a.y + vy * t));
+        };
+        kept.forEach((q) => {
+          if (q.check || absorbedFrom.has(q)) return;
+          const diameter = (q.boxW + q.boxH) / 2;
+          for (let i = 0; i < footprints.length; i++) {
+            if (i === q.panoSource || footprints[i].length < 4) continue;
+            if (!pointInPolygon(q, footprints[i])) continue;
+            // 相手写真の端ギリギリ（部分的にしか写らない位置）は除く
+            let edgeDist = Infinity;
+            for (let e = 0; e < 4; e++) {
+              edgeDist = Math.min(
+                edgeDist,
+                distToSegment(
+                  q.x, q.y,
+                  footprints[i][e],
+                  footprints[i][(e + 1) % 4],
+                ),
+              );
+            }
+            if (edgeDist > diameter * 0.5) {
+              q.check = true;
+              break;
+            }
+          }
+        });
+        return moved;
+      }
+
+      async function createPanorama() {
+        if (panoramaRunning || inferenceRunning) return;
+        let sources = photos.filter((p) => !p.isPanorama);
+        if (sources.length < 2) sources = photos.slice();
+        if (sources.length < 2) {
+          alert("パノラマを作るには、重なるように撮った写真を2枚以上読み込んでください。");
+          return;
+        }
+        if (
+          !confirm(
+            "読み込んだ" + sources.length +
+              "枚を、左から右の順に並んでいるものとしてつなぎ、" +
+              "パノラマ写真を新しい写真として追加します。\n" +
+              "元の写真とマーカーはそのまま残ります。よろしいですか？",
+          )
+        ) {
+          return;
+        }
+        panoramaRunning = true;
+        const tick = () =>
+          new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+        try {
+          const n = sources.length;
+          // 隣同士を照合する。pairH[i] は i+1枚目の座標 → i枚目の座標。
+          const pairH = [];
+          for (let i = 0; i < n - 1; i++) {
+            showMsg(
+              "🖼 パノラマ作成中（照合 " + (i + 1) + "/" + (n - 1) + "）…",
+              0,
+            );
+            await tick();
+            const result = matchPhotosForDedupe(
+              sources[i].img,
+              sources[i + 1].img,
+            );
+            const confident =
+              result &&
+              result.H &&
+              result.inliers >= 40 &&
+              result.candidates > 0 &&
+              result.inliers / result.candidates >= 0.45;
+            if (!confident) {
+              const diag = result
+                ? "候補" + result.candidates + "組・一致" + result.inliers +
+                  "組（基準は一致40組以上・比率45%以上）"
+                : "照合処理でエラー";
+              throw new Error(
+                (i + 1) + "枚目と" + (i + 2) +
+                  "枚目の照合の自信が低いため中止しました（" + diag +
+                  "）。重なりを多めに（目安2割以上）撮り直すか、" +
+                  "写真の順番を確認してください。",
+              );
+            }
+            pairH.push(result.H);
+          }
+          // 中央の写真を基準に、各写真→基準の変換を合成する（歪みを抑えるため）。
+          const ref = Math.floor((n - 1) / 2);
+          const HtoRef = new Array(n);
+          HtoRef[ref] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+          for (let i = ref - 1; i >= 0; i--) {
+            const inv = invertHomography(pairH[i]);
+            if (!inv) throw new Error("変換の計算に失敗しました。");
+            HtoRef[i] = multiplyHomography(HtoRef[i + 1], inv);
+          }
+          for (let i = ref + 1; i < n; i++) {
+            HtoRef[i] = multiplyHomography(HtoRef[i - 1], pairH[i - 1]);
+          }
+          // 出力範囲を求め、スマホでも扱える大きさに収める。
+          let minX = Infinity, minY = Infinity;
+          let maxX = -Infinity, maxY = -Infinity;
+          sources.forEach((photo, i) => {
+            const w = photo.img.naturalWidth || photo.img.width;
+            const h = photo.img.naturalHeight || photo.img.height;
+            [[0, 0], [w, 0], [w, h], [0, h]].forEach(([x, y]) => {
+              const p = applyHomography(HtoRef[i], x, y);
+              if (!p) return;
+              minX = Math.min(minX, p.x);
+              minY = Math.min(minY, p.y);
+              maxX = Math.max(maxX, p.x);
+              maxY = Math.max(maxY, p.y);
+            });
+          });
+          if (!isFinite(minX) || maxX <= minX || maxY <= minY) {
+            throw new Error("合成範囲を計算できませんでした。");
+          }
+          const MAX_W = 6400;
+          const MAX_H = 3200;
+          const MAX_AREA = 14000000;
+          let outScale = Math.min(
+            1,
+            MAX_W / (maxX - minX),
+            MAX_H / (maxY - minY),
+          );
+          if ((maxX - minX) * (maxY - minY) * outScale * outScale > MAX_AREA) {
+            outScale = Math.sqrt(
+              MAX_AREA / ((maxX - minX) * (maxY - minY)),
+            );
+          }
+          const outW = Math.max(1, Math.round((maxX - minX) * outScale));
+          const outH = Math.max(1, Math.round((maxY - minY) * outScale));
+          const accum = new Float32Array(outW * outH * 3);
+          const weights = new Float32Array(outW * outH);
+          // 基準写真の座標 → パノラマ出力座標（平行移動は整数に丸めてぼけを防ぐ）
+          const toOut = [
+            [outScale, 0, Math.round(-minX * outScale)],
+            [0, outScale, Math.round(-minY * outScale)],
+            [0, 0, 1],
+          ];
+
+          // 露出補正用に各写真の平均輝度を測る（基準写真に合わせる）。
+          const meanLum = sources.map((photo) => {
+            const c = document.createElement("canvas");
+            c.width = 64;
+            c.height = 64;
+            const cx = c.getContext("2d", { willReadFrequently: true });
+            cx.drawImage(photo.img, 0, 0, 64, 64);
+            const d = cx.getImageData(0, 0, 64, 64).data;
+            let sum = 0;
+            for (let k = 0; k < d.length; k += 4) {
+              sum += 0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2];
+            }
+            return sum / (d.length / 4) || 1;
+          });
+
+          for (let i = 0; i < n; i++) {
+            showMsg(
+              "🖼 パノラマ作成中（合成 " + (i + 1) + "/" + n + "）…",
+              0,
+            );
+            await tick();
+            const photo = sources[i];
+            const sw = photo.img.naturalWidth || photo.img.width;
+            const sh = photo.img.naturalHeight || photo.img.height;
+            const srcCanvas = document.createElement("canvas");
+            srcCanvas.width = sw;
+            srcCanvas.height = sh;
+            const srcCtx = srcCanvas.getContext("2d", {
+              willReadFrequently: true,
+            });
+            srcCtx.drawImage(photo.img, 0, 0);
+            const src = srcCtx.getImageData(0, 0, sw, sh).data;
+            const gain = Math.max(
+              0.8,
+              Math.min(1.25, meanLum[ref] / meanLum[i]),
+            );
+            // 出力座標 → この写真の座標
+            const Hout = multiplyHomography(toOut, HtoRef[i]);
+            const inv = invertHomography(Hout);
+            if (!inv) throw new Error("変換の計算に失敗しました。");
+            // この写真が写る出力範囲だけ処理する
+            let bx0 = Infinity, by0 = Infinity;
+            let bx1 = -Infinity, by1 = -Infinity;
+            [[0, 0], [sw, 0], [sw, sh], [0, sh]].forEach(([x, y]) => {
+              const p = applyHomography(Hout, x, y);
+              if (!p) return;
+              bx0 = Math.min(bx0, p.x);
+              by0 = Math.min(by0, p.y);
+              bx1 = Math.max(bx1, p.x);
+              by1 = Math.max(by1, p.y);
+            });
+            bx0 = Math.max(0, Math.floor(bx0));
+            by0 = Math.max(0, Math.floor(by0));
+            bx1 = Math.min(outW - 1, Math.ceil(bx1));
+            by1 = Math.min(outH - 1, Math.ceil(by1));
+            const feather = 80 * outScale;
+            for (let y = by0; y <= by1; y++) {
+              if ((y - by0) % 256 === 255) await tick();
+              for (let x = bx0; x <= bx1; x++) {
+                const p = applyHomography(inv, x, y);
+                if (!p || p.x < 0 || p.y < 0 || p.x > sw - 1 || p.y > sh - 1) {
+                  continue;
+                }
+                const edge = Math.min(p.x, p.y, sw - 1 - p.x, sh - 1 - p.y);
+                // 重なりでは端から遠い写真を強く優先し、位置ずれによる二重ぼけを抑える
+                const weight = Math.pow(edge / Math.max(1, feather), 6);
+                if (weight <= 0) continue;
+                // 双線形補間
+                const x0 = Math.floor(p.x);
+                const y0 = Math.floor(p.y);
+                const x1 = Math.min(sw - 1, x0 + 1);
+                const y1 = Math.min(sh - 1, y0 + 1);
+                const fx = p.x - x0;
+                const fy = p.y - y0;
+                const idx00 = (y0 * sw + x0) * 4;
+                const idx10 = (y0 * sw + x1) * 4;
+                const idx01 = (y1 * sw + x0) * 4;
+                const idx11 = (y1 * sw + x1) * 4;
+                const o = (y * outW + x) * 3;
+                for (let ch = 0; ch < 3; ch++) {
+                  const v =
+                    src[idx00 + ch] * (1 - fx) * (1 - fy) +
+                    src[idx10 + ch] * fx * (1 - fy) +
+                    src[idx01 + ch] * (1 - fx) * fy +
+                    src[idx11 + ch] * fx * fy;
+                  accum[o + ch] += v * gain * weight;
+                }
+                weights[y * outW + x] += weight;
+              }
+            }
+          }
+          // マーカー移行の準備: 未検出の元写真に通常検出をかける。
+          // 検出済み（手直し含む）の写真はそのマーカーをそのまま使う。
+          let transferError = null;
+          const needDetect = sources.filter((photo) => !photo.pts.length);
+          if (needDetect.length) {
+            if (!session) {
+              transferError = "AIモデル読込中のため元写真を検出できませんでした";
+            } else {
+              inferenceRunning = true;
+              try {
+                for (let i = 0; i < needDetect.length; i++) {
+                  showMsg(
+                    "🖼 パノラマ作成中（元写真を検出 " + (i + 1) + "/" +
+                      needDetect.length + "）…",
+                    0,
+                  );
+                  await tick();
+                  await detectPhotoMarkers(needDetect[i]);
+                }
+              } catch (error) {
+                console.error("元写真の検出に失敗しました", error);
+                transferError =
+                  "元写真の検出に失敗しました（" +
+                  (error && error.message ? error.message : error) + "）";
+              } finally {
+                inferenceRunning = false;
+              }
+            }
+          }
+          showMsg("🖼 パノラマ作成中（仕上げ）…", 0);
+          await tick();
+          const outCanvas = document.createElement("canvas");
+          outCanvas.width = outW;
+          outCanvas.height = outH;
+          const outCtx = outCanvas.getContext("2d");
+          const outImage = outCtx.createImageData(outW, outH);
+          for (let px = 0; px < outW * outH; px++) {
+            const wsum = weights[px];
+            const o = px * 4;
+            if (wsum > 0) {
+              outImage.data[o] = accum[px * 3] / wsum;
+              outImage.data[o + 1] = accum[px * 3 + 1] / wsum;
+              outImage.data[o + 2] = accum[px * 3 + 2] / wsum;
+            }
+            outImage.data[o + 3] = 255;
+          }
+          outCtx.putImageData(outImage, 0, 0);
+          const blob = await new Promise((resolve) =>
+            outCanvas.toBlob(resolve, "image/jpeg", 0.92),
+          );
+          if (!blob) throw new Error("パノラマ画像を作成できませんでした。");
+          const panoImg = new Image();
+          await new Promise((resolve, reject) => {
+            panoImg.onload = resolve;
+            panoImg.onerror = reject;
+            panoImg.src = URL.createObjectURL(blob);
+          });
+          const now = new Date();
+          const pad = (v) => String(v).padStart(2, "0");
+          const name =
+            "panorama-" + now.getFullYear() + pad(now.getMonth() + 1) +
+            pad(now.getDate()) + "-" + pad(now.getHours()) +
+            pad(now.getMinutes()) + ".jpg";
+          let panoPts = [];
+          if (!transferError) {
+            try {
+              panoPts = transferMarkersToPanorama(
+                sources, HtoRef, toOut, outW, outH, ref,
+              );
+              if (!panoPts.length) {
+                transferError = "移せるマーカーがありませんでした";
+              }
+            } catch (error) {
+              console.error("マーカー移行に失敗しました", error);
+              transferError =
+                "マーカー移行に失敗しました（" +
+                (error && error.message ? error.message : error) + "）";
+              panoPts = [];
+            }
+          }
+          const panoPhoto = {
+            name,
+            img: panoImg,
+            pts: panoPts,
+            excludeRects: [],
+            excludePolygons: [],
+            isPanorama: true,
+          };
+          photos.push(panoPhoto);
+          switchTab(photos.length - 1);
+          panoramaRunning = false;
+          if (!transferError) {
+            const dupN = panoPts.filter((q) => q.dup).length;
+            const activeN = panoPts.length - dupN;
+            const checkN = panoPts.filter(isCheckMarker).length;
+            showMsg(
+              "🖼 パノラマを作成しました（" + outW + "×" + outH +
+                "）。元写真のマーカーを移して" + activeN + "本（確定" +
+                (activeN - checkN) + "＋要確認" + checkN +
+                "、重複" + dupN + "本は灰色で除外）。" +
+                (checkN
+                  ? "橙色の要確認から見てください。"
+                  : "") +
+                "直すときは「🔗重複修正」で青⇔灰色を切り替えられます",
+              10000,
+            );
+          } else if (session) {
+            // 移行できないときはパノラマへ通常検出する（見落としは増える）
+            showMsg(
+              "⚠ " + transferError +
+                "。パノラマへ通常の自動検出をします…",
+              0,
+            );
+            await testInference();
+            showMsg(
+              "⚠ " + transferError +
+                "。パノラマへ通常検出したため" + activeCount(panoPhoto) +
+                "本です（横長のため見落としが増えることがあります）",
+              10000,
+            );
+          } else {
+            showMsg(
+              "🖼 パノラマを作成しました。" + transferError +
+                "。AIモデル読込後に自動検出してください。",
+              10000,
+            );
+          }
+        } catch (error) {
+          console.error("パノラマ作成に失敗しました", error);
+          showMsg(
+            "❌ パノラマ作成に失敗しました: " +
+              (error && error.message ? error.message : error) +
+              "（元の写真はそのままです）",
+            10000,
+          );
+        } finally {
+          panoramaRunning = false;
+        }
+      }
+
       let session = null;
 
       let db = null;
@@ -5117,8 +5739,8 @@
       }
 
       // 指定範囲（省略時は写真全体）を推論し、元画像座標の候補を返す
-      async function runDetection(sourceRect = null, minConf = null) {
-        const pre = preprocess(img, sourceRect);
+      async function runDetection(sourceRect = null, minConf = null, photo = null) {
+        const pre = preprocess(photo ? photo.img : img, sourceRect);
         const inputName = session.inputNames[0];
         const results = await session.run({ [inputName]: pre.tensor });
         window.lastResults = results;
@@ -5153,14 +5775,16 @@
             continue;
           }
 
-          const inRect = excludeRects.some(
+          const exRects = photo ? photo.excludeRects : excludeRects;
+          const exPolys = photo ? photo.excludePolygons : excludePolygons;
+          const inRect = exRects.some(
             (r) =>
               real.x >= r.x &&
               real.x <= r.x + r.w &&
               real.y >= r.y &&
               real.y <= r.y + r.h,
           );
-          const inPoly = excludePolygons.some((poly) =>
+          const inPoly = exPolys.some((poly) =>
             pointInPolygon(real, poly),
           );
           if (inRect || inPoly) continue;
@@ -5298,7 +5922,7 @@
           // 「解析中」の表示を先に描画させる
           await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
-          const firstPts = applyNms(await runDetection());
+          let firstPts = applyNms(await runDetection());
           let finalPts = firstPts;
           let resultMsg = `✅ ${firstPts.length}本検出`;
 
@@ -5341,6 +5965,13 @@
                 resultMsg = `✅ ${firstPts.length}本検出（拡大推論が不安定なため通常検出）`;
               }
             }
+          }
+
+          const lowConfCount = finalPts.filter(
+            (p) => p.conf != null && p.conf < LOW_CONF_THRESHOLD,
+          ).length;
+          if (lowConfCount > 0) {
+            resultMsg += `（要確認${lowConfCount}本は橙色の枠）`;
           }
 
           pts = finalPts.map((p) => ({
