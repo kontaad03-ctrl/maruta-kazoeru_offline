@@ -5065,35 +5065,6 @@
               }
             }
           }
-          // マーカー移行の準備: 未検出の元写真に通常検出をかける。
-          // 検出済み（手直し含む）の写真はそのマーカーをそのまま使う。
-          let transferError = null;
-          const needDetect = sources.filter((photo) => !photo.pts.length);
-          if (needDetect.length) {
-            if (!session) {
-              transferError = "AIモデル読込中のため元写真を検出できませんでした";
-            } else {
-              inferenceRunning = true;
-              try {
-                for (let i = 0; i < needDetect.length; i++) {
-                  showMsg(
-                    "🖼 パノラマ作成中（元写真を検出 " + (i + 1) + "/" +
-                      needDetect.length + "）…",
-                    0,
-                  );
-                  await tick();
-                  await detectPhotoMarkers(needDetect[i]);
-                }
-              } catch (error) {
-                console.error("元写真の検出に失敗しました", error);
-                transferError =
-                  "元写真の検出に失敗しました（" +
-                  (error && error.message ? error.message : error) + "）";
-              } finally {
-                inferenceRunning = false;
-              }
-            }
-          }
           showMsg("🖼 パノラマ作成中（仕上げ）…", 0);
           await tick();
           const outCanvas = document.createElement("canvas");
@@ -5129,22 +5100,6 @@
             pad(now.getDate()) + "-" + pad(now.getHours()) +
             pad(now.getMinutes()) + ".jpg";
           let panoPts = [];
-          if (!transferError) {
-            try {
-              panoPts = transferMarkersToPanorama(
-                sources, HtoRef, toOut, outW, outH, ref,
-              );
-              if (!panoPts.length) {
-                transferError = "移せるマーカーがありませんでした";
-              }
-            } catch (error) {
-              console.error("マーカー移行に失敗しました", error);
-              transferError =
-                "マーカー移行に失敗しました（" +
-                (error && error.message ? error.message : error) + "）";
-              panoPts = [];
-            }
-          }
           const panoPhoto = {
             name,
             img: panoImg,
@@ -5158,39 +5113,21 @@
           photos.push(panoPhoto);
           switchTab(photos.length - 1);
           panoramaRunning = false;
-          if (!transferError) {
-            const dupN = panoPts.filter((q) => q.dup).length;
-            const activeN = panoPts.length - dupN;
-            const checkN = panoPts.filter(isCheckMarker).length;
-            showMsg(
-              "🖼 パノラマを作成しました（" + outW + "×" + outH +
-                "）。元写真のマーカーを移して" + activeN + "本（確定" +
-                (activeN - checkN) + "＋要確認" + checkN +
-                "、重複" + dupN + "本は灰色で除外）。" +
-                (checkN
-                  ? "橙色の要確認から見てください。"
-                  : "") +
-                "直すときは「🔗重複」→「✏️重複を直す」で青⇔灰色を切り替えられます",
-              10000,
-            );
-          } else if (session) {
-            // 移行できないときはパノラマへ通常検出する（見落としは増える）
-            showMsg(
-              "⚠ " + transferError +
-                "。パノラマへ通常の自動検出をします…",
-              0,
-            );
+          if (session) {
+            showMsg("🖼 パノラマを作成しました。続けて自動検出します…", 0);
             await testInference();
+            const checkN = panoPhoto.pts.filter(isCheckMarker).length;
+            const activeN = activeCount(panoPhoto);
             showMsg(
-              "⚠ " + transferError +
-                "。パノラマへ通常検出したため" + activeCount(panoPhoto) +
-                "本です（横長のため見落としが増えることがあります）",
+              "🖼 パノラマを作成して自動検出しました（" + outW + "×" + outH +
+                "）。" + activeN + "本（確定" + (activeN - checkN) +
+                "＋要確認" + checkN + "）。" +
+                (checkN ? "橙色の要確認から見てください。" : ""),
               10000,
             );
           } else {
             showMsg(
-              "🖼 パノラマを作成しました。" + transferError +
-                "。AIモデル読込後に自動検出してください。",
+              "🖼 パノラマを作成しました。AIモデル読込後に自動検出してください。",
               10000,
             );
           }
