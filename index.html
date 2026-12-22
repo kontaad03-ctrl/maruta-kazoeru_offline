@@ -233,23 +233,6 @@
         min-height: 44px;
         padding: 8px 10px;
       }
-      #dedupeTapBar {
-        display: none;
-        position: fixed;
-        left: 8px;
-        right: 8px;
-        bottom: 8px;
-        z-index: 19000;
-        background: rgba(255, 248, 225, 0.97);
-        border: 2px solid #f9a825;
-        border-radius: 10px;
-        padding: 10px 12px;
-        box-shadow: 0 2px 10px rgba(0,0,0,0.35);
-        align-items: center;
-        gap: 8px;
-        flex-wrap: wrap;
-      }
-      #dedupeTapBarText { flex: 1 1 220px; font-weight: bold; }
       #dedupeSplit {
         display: none;
         position: fixed;
@@ -356,7 +339,6 @@
       }
       #dupFixBar button { min-height: 42px; padding: 6px 16px; font-weight: bold; }
       .dupFixOn { background: #f9a825 !important; color: #000 !important; }
-      #dedupeTapBar button { min-height: 42px; padding: 6px 14px; }
       #mobileHelpWindow {
         display: none;
         position: fixed;
@@ -1396,11 +1378,6 @@
       <span style="flex:1 1 220px">✏️ 重複を直すモード：マーカーをタップすると青⇔灰色（重複）を切り替えます</span>
       <button type="button" onclick="toggleDupFixMode()">終了</button>
     </div>
-    <div id="dedupeTapBar">
-      <span id="dedupeTapBarText"></span>
-      <button type="button" onclick="restartDedupeTap()">やり直し</button>
-      <button type="button" onclick="cancelDedupeTap()">キャンセル</button>
-    </div>
     <canvas id="cv"></canvas>
 
     <button
@@ -1630,14 +1607,16 @@
 
       let statusHideTimer = null;
 
-      function showMsg(text, hideAfterMs = 5000) {
-        /*
-         * 以前の自動非表示予約が残っている場合は解除する。
-         */
+      function clearStatusHideTimer() {
         if (statusHideTimer !== null) {
           clearTimeout(statusHideTimer);
           statusHideTimer = null;
         }
+      }
+
+      function showMsg(text, hideAfterMs = 5000) {
+        // 以前の自動非表示予約が残っている場合は解除する。
+        clearStatusHideTimer();
 
         statusElm.textContent = text;
         statusElm.style.display = "block";
@@ -1654,10 +1633,7 @@
       }
 
       function hideMsg() {
-        if (statusHideTimer !== null) {
-          clearTimeout(statusHideTimer);
-          statusHideTimer = null;
-        }
+        clearStatusHideTimer();
 
         statusElm.style.display = "none";
       }
@@ -1746,33 +1722,27 @@
         document.getElementById("polygonBar").style.display =
           mode === "polygon" ? "flex" : "none";
       }
+      function activateColorSwatch(prefix, color) {
+        document
+          .querySelectorAll("[id^=" + prefix + "]")
+          .forEach((x) => x.classList.remove("active"));
+        document.getElementById(prefix + color).classList.add("active");
+      }
       function setFill(c) {
         fillColor = c;
-        document
-          .querySelectorAll("[id^=f_]")
-          .forEach((x) => x.classList.remove("active"));
-        document.getElementById("f_" + c).classList.add("active");
+        activateColorSwatch("f_", c);
       }
       function setBorder(c) {
         borderColor = c;
-        document
-          .querySelectorAll("[id^=b_]")
-          .forEach((x) => x.classList.remove("active"));
-        document.getElementById("b_" + c).classList.add("active");
+        activateColorSwatch("b_", c);
       }
       function mobileSetFill(color) {
         setFill(color);
-        document
-          .querySelectorAll("[id^=mf_]")
-          .forEach((x) => x.classList.remove("active"));
-        document.getElementById("mf_" + color).classList.add("active");
+        activateColorSwatch("mf_", color);
       }
       function mobileSetBorder(color) {
         setBorder(color);
-        document
-          .querySelectorAll("[id^=mb_]")
-          .forEach((x) => x.classList.remove("active"));
-        document.getElementById("mb_" + color).classList.add("active");
+        activateColorSwatch("mb_", color);
       }
       mobileMsize.oninput = () => {
         msize.value = mobileMsize.value;
@@ -2467,7 +2437,6 @@
           return;
         }
         if (dedupeTap && e.button === 0) {
-          addDedupeTapPoint(pos(e));
           return;
         }
         if (dupFixMode) return;
@@ -2932,7 +2901,6 @@
             event.preventDefault();
             ignoreMouseUntil = Date.now() + 700;
             suppressContextMenuUntil = Date.now() + 700;
-            addDedupeTapPoint(touchImagePosition(event.changedTouches[0]));
             return;
           }
 
@@ -4314,13 +4282,6 @@
         closeDedupeSplit();
         showMsg("3点タップ照合をキャンセルしました");
         draw();
-      }
-      // 旧・単画面タップ用の入口（分割画面へ誘導するだけ）
-      function updateDedupeTapBar() {
-        document.getElementById("dedupeTapBar").style.display = "none";
-      }
-      function addDedupeTapPoint(point) {
-        return;
       }
       function affineFromThreePoints(src, dst) {
         const [p0, p1, p2] = src;
