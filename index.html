@@ -734,6 +734,71 @@
           padding: 6px 10px;
         }
       }
+
+      /* ===== UI刷新 案A: 結果バー＋作業の流れバー ===== */
+      body { background: #fff; color: #222; }
+      #resultBar {
+        display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+        padding: 8px 4px; border-bottom: 2px solid #2e7d32; margin-bottom: 8px;
+      }
+      #resultBar #appTitle { margin: 0; font-size: 20px; }
+      #photoCount, #count { font-weight: bold; font-size: 16px; }
+      #modeLabel {
+        margin-left: auto; padding: 4px 12px; border: 1px solid #bbb;
+        border-radius: 999px; font-size: 14px; background: #f5f5f5;
+      }
+      #modeLabel.modeOn { background: #fff8e1; border-color: #f9a825; font-weight: bold; }
+      #zoom { color: #666; font-size: 13px; }
+      .flowBar {
+        display: flex; align-items: stretch; gap: 6px; flex-wrap: wrap;
+        padding: 6px 0 10px;
+      }
+      .flowBar button, .dropMenu button {
+        min-height: 44px; padding: 8px 14px; font-size: 15px;
+        background: #fff; color: #222; border: 1px solid #999; border-radius: 8px;
+        cursor: pointer;
+      }
+      .flowBar button.primary { background: #2e7d32; border-color: #2e7d32; color: #fff; font-weight: bold; }
+      .flowBar button.modeOn { background: #f9a825; border-color: #f9a825; font-weight: bold; }
+      .flowSep { width: 1px; background: #ccc; margin: 4px 2px; }
+      .menuWrap { position: relative; display: inline-block; }
+      .dropMenu {
+        display: none; position: absolute; top: calc(100% + 4px); left: 0; z-index: 9000;
+        background: #fff; border: 1px solid #999; border-radius: 8px; padding: 6px;
+        box-shadow: 0 4px 14px rgba(0,0,0,0.18); min-width: 220px;
+      }
+      .dropMenu.open { display: block; }
+      .dropMenu button { display: block; width: 100%; text-align: left; border: none; border-radius: 6px; }
+      .dropMenu button:hover { background: #f0f0f0; }
+      .dropMenu hr { border: none; border-top: 1px solid #ddd; margin: 6px 0; }
+      .dropMenu button.danger { color: #b71c1c; font-weight: bold; margin-top: 14px; }
+      #desktopSettingsPanel {
+        display: none; border: 1px solid #ccc; border-radius: 8px;
+        padding: 10px 14px; margin: 0 0 10px; background: #fafafa; line-height: 2.1;
+      }
+      .modelVersionText { color: #666; font-size: 13px; }
+      #tabs button { min-height: 36px; padding: 6px 10px; border: 1px solid #999; border-radius: 6px; background: #fff; cursor: pointer; }
+      .opHint { color: #666; font-size: 13px; padding: 6px 2px; }
+      #mobileOtherPanel, #mobileExcludePanel, #mobileDupPanel {
+        display: none; position: fixed; right: 8px; bottom: 82px; z-index: 10003;
+        background: #fff; border: 1px solid #999; border-radius: 10px; padding: 8px;
+        box-shadow: 0 4px 14px rgba(0,0,0,0.25); min-width: 230px; max-height: calc(100dvh - 100px); overflow-y: auto;
+      }
+      #mobileOtherPanel button, #mobileExcludePanel button, #mobileDupPanel button {
+        display: block; width: 100%; min-height: 48px; text-align: left;
+        background: #fff; border: none; border-radius: 6px; font-size: 16px; padding: 8px 10px;
+      }
+      #mobileOtherPanel hr { border: none; border-top: 1px solid #ddd; margin: 6px 0; }
+      #mobileOtherPanel button.danger { color: #b71c1c; font-weight: bold; margin-top: 16px; }
+
+      @media (pointer: coarse) {
+        #resultBar { border-bottom: 1px solid #aaa; margin-bottom: 3px; padding: 0; }
+        #resultBar #photoCount, #resultBar #count, #resultBar #zoom { display: none; }
+        #modeLabel { position: fixed; top: 10px; right: 10px; z-index: 10000; margin: 0; }
+        #mobileToolbar button { font-size: 14px; padding: 4px 1px; }
+        #mobileToolbar button .flowIcon { font-size: 19px; display: block; }
+        #mobileToolbar button.modeOn { background: #f9a825; color: #000; }
+      }
     </style>
     <meta name="theme-color" content="#2e7d32" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -783,78 +848,68 @@
       />
       <hr />
       <button onclick="toggleNumber()">番号表示 ON/OFF</button>
-
       <hr />
-
-      <button onclick="openMobileHelp()">❓ 使い方</button>
-
-      <hr />
-
-      <button onclick="openMobileHistory()">🕘 履歴</button>
-
-      <hr />
-
-      <button onclick="exportTrainingData()">🎓 学習データ出力</button>
-
-      <hr />
-
       <button onclick="openAutoSendSettings()">📤 学習データ自動送信</button>
-
       <hr />
-
+      <div class="modelVersionText">モデル：2026-12-21版</div>
+      <hr />
       <button onclick="closeMobileSettings()">閉じる</button>
     </div>
 
-    <h3 id="appTitle">マルタ・カゾエール</h3>
-    <div id="modelVersion">モデル：2026-12-21版</div>
-    <div id="photoIndex">📷 0 / 0</div>
+    <div id="resultBar">
+      <h3 id="appTitle">マルタ・カゾエール</h3>
+      <div id="photoIndex">📷 0 / 0</div>
+      <span id="photoCount">この写真:0本</span>
+      <span id="count">全写真合計:0本</span>
+      <span id="zoom">倍率:100%</span>
+      <span id="modeLabel">モード：通常</span>
+    </div>
     <div id="status"></div>
     <div id="desktopControls">
-      <input
-        type="file"
-        id="file"
-        accept="image/*"
-        multiple
-        style="display: none"
-        onchange="loadPhotos(event)"
-      />
-      <button type="button" onclick="document.getElementById('file').click()">
-        📷写真読込
-      </button>
-      <button onclick="toggleHelp()">❓ 使い方</button>
-      <input
-        type="file"
-        id="projectFile"
-        accept=".omc"
-        style="display: none"
-        onchange="loadProject(event)"
-      />
-      <button onclick="document.getElementById('projectFile').click()">
-        📂プロジェクト読込
-      </button>
-      <button onclick="exportCSV()">CSV保存</button>
-      <button onclick="exportTrainingData()">🎓 学習データ出力</button>
-      <button onclick="openAutoSendSettings()">📤自動送信設定</button>
-      <button onclick="saveProject()">💾プロジェクト保存</button>
-      <button onclick="undoLast()">↩ 元に戻す</button>
-      <button onclick="clearCurrent()">🚮 マーカーを全削除</button>
-      <button onclick="toggleNumber()">番号ON/OFF</button>
-      <button onclick="toggleExcludeMode()">🚫 矩形除外</button>
-      <button onclick="togglePolygonMode()">🔺 ポリゴン除外</button>
-      <button onclick="testInference()">🤖 自動検出</button>
-      <button onclick="testInference(true)">🎯 高精度検出</button>
-      <button onclick="openDedupeDialog()">🔗 重複を除く</button>
-      <button id="dupFixBtn" onclick="toggleDupFixMode()">🔗 重複修正</button>
-      <button onclick="deleteDupMarkers()">🗑 灰色を一括削除</button>
-      <button onclick="createPanorama()">🖼 パノラマ作成</button>
-      <button onclick="showHistory()">🕘履歴</button>
-
+      <input type="file" id="file" accept="image/*" multiple style="display: none" onchange="loadPhotos(event)" />
+      <input type="file" id="projectFile" accept=".omc" style="display: none" onchange="loadProject(event)" />
+      <div class="flowBar">
+        <button type="button" class="primary" onclick="document.getElementById('file').click()">📷 写真を追加</button>
+        <button onclick="testInference()">🤖 自動検出</button>
+        <span class="menuWrap">
+          <button id="excludeBtn" onclick="toggleMenu('excludeMenu')">🚫 除外範囲 ▼</button>
+          <span class="dropMenu" id="excludeMenu">
+            <button onclick="closeMenus(); toggleExcludeMode()">▭ 矩形除外</button>
+            <button onclick="closeMenus(); togglePolygonMode()">🔺 ポリゴン除外</button>
+          </span>
+        </span>
+        <span class="menuWrap">
+          <button id="dupFixBtn" onclick="toggleMenu('dupMenu')">🔗 重複 ▼</button>
+          <span class="dropMenu" id="dupMenu">
+            <button onclick="closeMenus(); openDedupeDialog()">🔗 重複を除く</button>
+            <button onclick="closeMenus(); toggleDupFixMode()">✏️ 重複を直す</button>
+          </span>
+        </span>
+        <button onclick="createPanorama()">🖼 パノラマ作成</button>
+        <span class="flowSep"></span>
+        <button onclick="undoLast()">↩ 元に戻す</button>
+        <button class="primary" onclick="saveProject()">💾 保存</button>
+        <span class="menuWrap">
+          <button onclick="toggleMenu('otherMenu')">その他 ▼</button>
+          <span class="dropMenu" id="otherMenu">
+            <button onclick="closeMenus(); document.getElementById('projectFile').click()">📂 プロジェクトを開く</button>
+            <button onclick="closeMenus(); showHistory()">🕘 履歴</button>
+            <button onclick="closeMenus(); exportCSV()">CSV出力</button>
+            <button onclick="closeMenus(); exportTrainingData()">🎓 学習データ出力</button>
+            <button onclick="closeMenus(); toggleHelp()">❓ 使い方</button>
+            <hr />
+            <button onclick="closeMenus(); deleteDupMarkers()">🗑 灰色マーカーを一括削除</button>
+            <button class="danger" onclick="closeMenus(); clearCurrent()">🚮 マーカーを全削除</button>
+          </span>
+        </span>
+        <button onclick="toggleDesktopSettings()">⚙ 設定</button>
+      </div>
       <div class="help" id="helpPanel">
         <b>🚀 クイックスタート</b>
 
         <br /><br />
 
-        1.「📷写真読込」から写真を選択！
+        1.「📷写真を追加」から写真を選択！
         <br />
         ↓
         <br />
@@ -870,11 +925,11 @@
         <br />
         ↓
         <br />
-        5.「💾プロジェクト保存」で作業内容を保存！
+        5.「💾保存」で作業内容を保存！
         <br />
         ↓
         <br />
-        6. 必要に応じて「CSV保存」で集計結果も出力可能！
+        6. 必要に応じて「その他」→「CSV出力」で集計結果も出力可能！
 
         <hr />
 
@@ -884,7 +939,7 @@
 
         <b>■ 写真の読み込み</b>
         <br />
-        ・「📷写真読込」から写真を選択します
+        ・「📷写真を追加」から写真を選択します
         <br />
         ・複数の写真をまとめて選択できます
         <br />
@@ -908,7 +963,6 @@
         <br />
         ・自動検出をやり直すと、表示中の写真のマーカーは新しい結果へ置き換わります
         <br />
-        ・「🎯高精度検出」は、1回目の検出から丸太の集まる範囲を推定し、その範囲を拡大して再推論します。遠景や背景が多い写真向けで、時間は通常の約3倍かかります
 
         <br /><br />
 
@@ -922,7 +976,7 @@
         <br />
         ・「↩元に戻す」で直前の操作を取り消せます
         <br />
-        ・「🚮マーカーを全削除」で表示中写真のマーカーをすべて削除できます
+        ・「その他」→「🚮マーカーを全削除」で表示中写真のマーカーをすべて削除できます
         <br />
         ・番号表示、マーカーサイズ、番号サイズ、色を変更できます
 
@@ -930,11 +984,11 @@
 
         <b>■ 除外範囲</b>
         <br />
-        ・「🚫矩形除外」を押し、写真上をドラッグすると矩形を作成できます
+        ・「🚫除外範囲」→「▭矩形除外」を押し、写真上をドラッグすると矩形を作成できます
         <br />
         ・矩形除外モード中に除外範囲を右クリックすると削除できます
         <br />
-        ・「🔺ポリゴン除外」を押し、左クリックで頂点を3点以上追加します
+        ・「🚫除外範囲」→「🔺ポリゴン除外」を押し、左クリックで頂点を3点以上追加します
         <br />
         ・ダブルクリックするとポリゴンを確定できます
         <br />
@@ -946,13 +1000,13 @@
 
         <b>■ 複数枚の重複を除く</b>
         <br />
-        ・1枚に収まらない山を重なるように複数枚撮ったとき、「🔗重複を除く」で重なった丸太を自動で照合できます
+        ・1枚に収まらない山を重なるように複数枚撮ったとき、「🔗重複」→「🔗重複を除く」で重なった丸太を自動で照合できます
         <br />
         ・比べる相手は初期状態で直前の写真です。ダイアログで変更できます
         <br />
         ・重複と判定されたマーカーは灰色になり、本数から除かれます（削除はされません）
         <br />
-        ・結果を直すときは「🔗重複修正」モードにして、マーカーをタップすると青⇔灰色（重複）を切り替えられます（通常モードでは灰色マーカーのタップで復活／再設定もできます）
+        ・結果を直すときは「🔗重複」→「✏️重複を直す」モードにして、マーカーをタップすると青⇔灰色（重複）を切り替えられます（通常モードでは灰色マーカーのタップで復活／再設定もできます）
         <br />
         ・3点タップでは、タップした場所に一番近い丸太の中心へ吸着し、丸もその丸太の大きさで表示されます。指定した丸太自体は必ず重複になります
         <br />
@@ -968,7 +1022,7 @@
         <br />
         ・1枚に収まらない山を重なるように複数枚撮り、左から右の順に読み込んで「🖼パノラマ作成」を押すと、つないだ1枚が新しい写真として追加されます（元の写真は残ります）
         <br />
-        ・マーカーは各元写真で検出して（検出済みの写真はそのマーカーを使います）パノラマ上へ移します。横長画像へ直接検出すると木口が縮んで見落としが増えるためです。重なった丸太は灰色になり本数から除かれます（「🔗重複修正」で青⇔灰色を切り替えられます）
+        ・マーカーは各元写真で検出して（検出済みの写真はそのマーカーを使います）パノラマ上へ移します。横長画像へ直接検出すると木口が縮んで見落としが増えるためです。重なった丸太は灰色になり本数から除かれます（「🔗重複」→「✏️重複を直す」で青⇔灰色を切り替えられます）
         <br />
         ・どの丸太が数えられているか全体で見渡せるので、見落とし・誤検出をその場で直せます。橙色の太い枠は「要確認」（信頼度が低い、統合が境界判定、重なり領域で1枚だけ検出、など）です。まずそこを確認してください。本数は「確定＋要確認」の内訳で表示されます
         <br />
@@ -982,7 +1036,7 @@
         <br />
         ・Ctrlキーを押しながらマウスホイールを回すと拡大・縮小できます
         <br />
-        ・現在表示していない写真タブを右クリックすると比較画像を表示できます
+        ・現在表示していない写真タブを右クリックすると比較画像を表示できます（PCのみ）
         <br />
         ・比較画像には、対象写真に設定した除外範囲も表示されます
         <br />
@@ -992,7 +1046,7 @@
 
         <b>■ プロジェクト保存・読込</b>
         <br />
-        ・「💾プロジェクト保存」を押し、案件メモを入力します
+        ・「💾保存」を押し、案件メモを入力します
         <br />
         ・メモは空欄でも保存できちゃうよ
         <br />
@@ -1001,13 +1055,13 @@
         <br />
         ・写真、マーカー、除外範囲、検出設定がまとめて保存されます
         <br />
-        ・「📂プロジェクト読込」から保存済みの「.omc」を開けます
+        ・「その他」→「📂プロジェクトを開く」から保存済みの「.omc」を開けます
 
         <br /><br />
 
         <b>■ 履歴</b>
         <br />
-        ・「🕘履歴」で保存済みプロジェクトの履歴を表示できます
+        ・「その他」→「🕘履歴」で保存済みプロジェクトの履歴を表示できます
         <br />
         ・サムネイル、検出本数、保存日時、案件メモが表示されます
         <br />
@@ -1025,9 +1079,9 @@
 
         <br /><br />
 
-        <b>■ CSV保存</b>
+        <b>■ CSV出力</b>
         <br />
-        ・「CSV保存」で写真ごとの本数と合計本数を保存できます
+        ・「その他」→「CSV出力」で写真ごとの本数と合計本数を保存できます
         <br />
         ・CSVファイルは表計算ソフトなどで開くことができます
 
@@ -1041,7 +1095,8 @@
       </div>
       <br />
       <div id="tabs"></div>
-      <br />塗り:<button
+      <div id="desktopSettingsPanel">
+        <b>表示</b><br />塗り:<button
         id="f_transparent"
         class="colorbtn"
         onclick="setFill('transparent')"
@@ -1082,13 +1137,12 @@
         value="40"
         oninput="draw()"
       />
-      <span id="zoom">倍率:100%</span>
-      <div id="photoCount">この写真:0本</div>
-      <div id="count">全写真合計:0本</div>
-      <div class="help">
-        左クリック=追加 / 長押しドラッグ=移動 / 右クリック=削除 /
-        Ctrl+ホイール=ズーム
+        <br /><button onclick="toggleNumber()">番号表示 ON/OFF</button>
+        <hr /><b>学習データ</b><br />
+        <button onclick="openAutoSendSettings()">📤 学習データ自動送信</button>
+        <hr /><div class="modelVersionText">モデル：2026-12-21版</div>
       </div>
+      <div class="opHint">左クリック=追加 / 長押しドラッグ=移動 / 右クリック=削除 / Ctrl+ホイール=ズーム</div>
     </div>
     <div id="compareWindow">
       <div id="compareHeader">
@@ -1126,13 +1180,13 @@
           2. 右下の「☰」を押して操作メニューを開きます
           <br />
 
-          3.「📂読込」で写真を選択します
+          3.「📷写真を追加」で写真を選択します
           <br />
 
-          4. 必要な場合は「🚫除外」で除外範囲を設定します
+          4. 必要な場合は「🚫除外範囲」で除外範囲を設定します
           <br />
 
-          5.「🤖検出」で丸太を自動検出します。遠景や背景が多い写真は「🎯高精度」がおすすめです
+          5.「🤖自動検出」で丸太を自動検出します
           <br />
 
           6. 写真上で未検出や誤検出を確認し、マーカーを修正します
@@ -1186,7 +1240,7 @@
         <div class="mobileHelpSection">
           <b>🚫 除外範囲</b>
 
-          右下の「☰」を押して操作メニューを開き、「🚫除外」を選択します。
+          右下の「☰」を押して操作メニューを開き、「🚫除外範囲」から矩形／ポリゴンを選択します。
           <br />
 
           写真上をタップして頂点を3点以上追加します。
@@ -1204,19 +1258,19 @@
         <div class="mobileHelpSection">
           <b>🔗 複数枚の重複を除く</b>
 
-          1枚に収まらない山を重なるように複数枚撮ったとき、右下の「☰」から「🔗重複」を押すと、直前の写真と重なっている丸太を自動で照合して灰色の印を付けます。
+          1枚に収まらない山を重なるように複数枚撮ったとき、下の「🔗重複」→「🔗重複を除く」を押すと、直前の写真と重なっている丸太を自動で照合して灰色の印を付けます。
           <br /><br />
-          灰色マーカーは本数から除かれますが、削除はされません。結果を直すときは右下の「☰」から「🔗重複修正」を押すと修正モードになり、マーカーをタップするたびに青⇔灰色（重複）が切り替わります。「終了」で通常操作（移動・削除）に戻ります。
+          灰色マーカーは本数から除かれますが、削除はされません。結果を直すときは下の「🔗重複」→「✏️重複を直す」を押すと修正モードになり、マーカーをタップするたびに青⇔灰色（重複）が切り替わります。「終了」で通常操作（移動・削除）に戻ります。
           <br /><br />
           自動照合の自信が低いときは、2枚を左右に並べて見比べながら、同じ木口を同じ番号で3組タップする方式に切り替わります（タップ中はマーカーは表示されません）。タップした場所に一番近い丸太の中心へ吸着し、丸もその丸太の大きさで表示されます。指定した丸太自体は必ず重複になります。点はドラッグで微調整でき、「🔍拡大」で大きくもできます。重なりは多めに（目安2割以上）撮ると安定します。
           <br /><br />
-          「🚫除外」も今までどおり使えます。
+          「🚫除外範囲」も今までどおり使えます。
         </div>
 
         <div class="mobileHelpSection">
           <b>🖼 パノラマ作成</b>
 
-          重なるように撮った写真を左から右の順に読み込み、右下の「☰」から「🖼パノラマ」を押すと、つないだ1枚が新しい写真として追加されます。マーカーは各元写真で検出してパノラマ上へ移し、重なった丸太は灰色（本数から除外）になります。元の写真は残ります。
+          重なるように撮った写真を左から右の順に読み込み、右下の「☰」から「🖼パノラマ作成」を押すと、つないだ1枚が新しい写真として追加されます。マーカーは各元写真で検出してパノラマ上へ移し、重なった丸太は灰色（本数から除外）になります。元の写真は残ります。
           <br /><br />
           橙色の太い枠は「要確認」（信頼度が低い、統合が境界判定、など）です。まずそこを確認してください。重なりは多めに（目安2割以上）撮ると安定します。
         </div>
@@ -1224,7 +1278,7 @@
         <div class="mobileHelpSection">
           <b>⚙ 設定等</b>
 
-          左上の「⚙」は表示設定、右下の「☰」は読込・検出・保存などの操作メニューです。
+          左上の「⚙」は表示・検出の設定、右下の「☰」は写真追加・検出・保存などの操作メニューです。履歴・学習データ出力・使い方は「☰」→「その他」にあります。
           <br />
           ・塗り色
           <br />
@@ -1246,7 +1300,7 @@
         <div class="mobileHelpSection">
           <b>🕘 履歴</b>
 
-          左上の「⚙」から「🕘履歴」を開けます。
+          右下の「☰」→「その他」→「🕘履歴」から開けます。
           <br />
           履歴から案件を開く、個別削除、複数選択削除ができます。
           <br />
@@ -1260,7 +1314,7 @@
 
           スマホに保存された「.omc」ファイルを、職場指定のPrimeDriveへアップロードしてください。
           <br /><br />
-          PCで期限内にダウンロードし、PC版の「📂プロジェクト読込」から開いてください。
+          PCで期限内にダウンロードし、PC版の「その他」→「📂プロジェクトを開く」から開いてください。
         </div>
 
         <div class="mobileHelpNote">
@@ -1337,7 +1391,7 @@
       </div>
     </div>
     <div id="dupFixBar">
-      <span style="flex:1 1 220px">🔗 重複修正モード：マーカーをタップすると青⇔灰色（重複）を切り替えます</span>
+      <span style="flex:1 1 220px">✏️ 重複を直すモード：マーカーをタップすると青⇔灰色（重複）を切り替えます</span>
       <button type="button" onclick="toggleDupFixMode()">終了</button>
     </div>
     <div id="dedupeTapBar">
@@ -1358,119 +1412,35 @@
       ☰
     </button>
 
+    <div id="mobileExcludePanel">
+      <button onclick="closeMobilePanels(); toggleExcludeMode(); closeMobileToolbar();">▭ 矩形除外</button>
+      <button onclick="closeMobilePanels(); startPolygonMode();">🔺 ポリゴン除外</button>
+    </div>
+    <div id="mobileDupPanel">
+      <button onclick="closeMobilePanels(); openDedupeDialog(); closeMobileToolbar();">🔗 重複を除く</button>
+      <button onclick="closeMobilePanels(); toggleDupFixMode(); closeMobileToolbar();">✏️ 重複を直す</button>
+    </div>
+    <div id="mobileOtherPanel">
+      <button onclick="closeMobilePanels(); document.getElementById('projectFile').click(); closeMobileToolbar();">📂 プロジェクトを開く</button>
+      <button onclick="closeMobilePanels(); closeMobileToolbar(); openMobileHistory();">🕘 履歴</button>
+      <button onclick="closeMobilePanels(); closeMobileToolbar(); exportTrainingData();">🎓 学習データ出力</button>
+      <button onclick="closeMobilePanels(); closeMobileToolbar(); openMobileHelp();">❓ 使い方</button>
+      <hr />
+      <button onclick="closeMobilePanels(); closeMobileToolbar(); deleteDupMarkers();">🗑 灰色マーカーを一括削除</button>
+      <button class="danger" onclick="closeMobilePanels(); closeMobileToolbar(); clearCurrent();">🚮 マーカーを全削除</button>
+    </div>
     <div id="mobileToolbar">
       <div id="normalBar">
-        <button
-          onclick="
-            prevPhoto();
-            closeMobileToolbar();
-          "
-        >
-          ⬅️
-        </button>
-
-        <button
-          onclick="
-            mobileOpenFile();
-            closeMobileToolbar();
-          "
-        >
-          📂
-          <br />
-          読込
-        </button>
-
-        <button
-          onclick="
-            testInference();
-            closeMobileToolbar();
-          "
-        >
-          🤖
-          <br />
-          検出
-        </button>
-
-        <button
-          onclick="
-            testInference(true);
-            closeMobileToolbar();
-          "
-        >
-          🎯
-          <br />
-          高精度
-        </button>
-
-        <button onclick="startPolygonMode()">
-          🚫
-          <br />
-          除外
-        </button>
-
-        <button
-          onclick="
-            openDedupeDialog();
-            closeMobileToolbar();
-          "
-        >
-          🔗
-          <br />
-          重複
-        </button>
-
-        <button
-          onclick="
-            toggleDupFixMode();
-            closeMobileToolbar();
-          "
-        >
-          🔗
-          <br />
-          重複修正
-        </button>
-
-        <button
-          onclick="
-            deleteDupMarkers();
-            closeMobileToolbar();
-          "
-        >
-          🗑
-          <br />
-          灰色削除
-        </button>
-
-        <button
-          onclick="
-            createPanorama();
-            closeMobileToolbar();
-          "
-        >
-          🖼
-          <br />
-          パノラマ
-        </button>
-
-        <button
-          onclick="
-            saveProject();
-            closeMobileToolbar();
-          "
-        >
-          💾
-          <br />
-          保存
-        </button>
-
-        <button
-          onclick="
-            nextPhoto();
-            closeMobileToolbar();
-          "
-        >
-          ➡️
-        </button>
+        <button  onclick="prevPhoto(); closeMobileToolbar();"><span class="flowIcon">⬅️</span>前へ</button>
+        <button  onclick="undoLast(); closeMobileToolbar();"><span class="flowIcon">↩</span>元に戻す</button>
+        <button  onclick="mobileOpenFile(); closeMobileToolbar();"><span class="flowIcon">📷</span>写真を追加</button>
+        <button  onclick="testInference(); closeMobileToolbar();"><span class="flowIcon">🤖</span>自動検出</button>
+        <button id="mobileExcludeBtn" onclick="toggleMobileExclude()"><span class="flowIcon">🚫</span>除外範囲</button>
+        <button id="mobileDupFixBtn" onclick="toggleMobileDup()"><span class="flowIcon">🔗</span>重複</button>
+        <button  onclick="createPanorama(); closeMobileToolbar();"><span class="flowIcon">🖼</span>パノラマ</button>
+        <button  onclick="saveProject(); closeMobileToolbar();"><span class="flowIcon">💾</span>保存</button>
+        <button onclick="toggleMobileOther()"><span class="flowIcon">…</span>その他</button>
+        <button  onclick="nextPhoto(); closeMobileToolbar();"><span class="flowIcon">➡️</span>次へ</button>
       </div>
       <div id="polygonBar" style="display: none">
         <button onclick="finishPolygon()">
@@ -1731,6 +1701,7 @@
       }
 
       function closeMobileToolbar() {
+        closeMobilePanels();
         setMobileToolbarOpen(false);
       }
       function mobileSettings() {
@@ -1819,12 +1790,65 @@
         showNumber = !showNumber;
         draw();
       }
+      function toggleMenu(id) {
+        const menu = document.getElementById(id);
+        const willOpen = !menu.classList.contains("open");
+        closeMenus();
+        if (willOpen) menu.classList.add("open");
+      }
+      function closeMenus() {
+        document.querySelectorAll(".dropMenu.open").forEach((m) => m.classList.remove("open"));
+      }
+      document.addEventListener("click", (e) => {
+        if (!e.target.closest(".menuWrap")) closeMenus();
+      });
+      function toggleDesktopSettings() {
+        const panel = document.getElementById("desktopSettingsPanel");
+        panel.style.display = panel.style.display === "block" ? "none" : "block";
+      }
+      function toggleMobileOther() {
+        const panel = document.getElementById("mobileOtherPanel");
+        const willOpen = panel.style.display !== "block";
+        closeMobilePanels();
+        panel.style.display = willOpen ? "block" : "none";
+      }
+      function toggleMobileExclude() {
+        const panel = document.getElementById("mobileExcludePanel");
+        const willOpen = panel.style.display !== "block";
+        closeMobilePanels();
+        panel.style.display = willOpen ? "block" : "none";
+      }
+      function toggleMobileDup() {
+        const panel = document.getElementById("mobileDupPanel");
+        const willOpen = panel.style.display !== "block";
+        closeMobilePanels();
+        panel.style.display = willOpen ? "block" : "none";
+      }
+      function closeMobilePanels() {
+        document.getElementById("mobileOtherPanel").style.display = "none";
+        document.getElementById("mobileExcludePanel").style.display = "none";
+        document.getElementById("mobileDupPanel").style.display = "none";
+      }
+      function updateModeLabel() {
+        const label = document.getElementById("modeLabel");
+        if (!label) return;
+        const mode = dupFixMode ? "重複を直す" : polygonMode ? "ポリゴン除外" : excludeMode ? "矩形除外" : "通常";
+        label.textContent = "モード：" + mode;
+        label.classList.toggle("modeOn", mode !== "通常");
+        const ex = document.getElementById("excludeBtn");
+        if (ex) ex.classList.toggle("modeOn", excludeMode || polygonMode);
+        const mex = document.getElementById("mobileExcludeBtn");
+        if (mex) mex.classList.toggle("modeOn", excludeMode || polygonMode);
+        const mdf = document.getElementById("mobileDupFixBtn");
+        if (mdf) mdf.classList.toggle("modeOn", dupFixMode);
+      }
       function toggleExcludeMode() {
         excludeMode = !excludeMode;
         if (excludeMode) {
           polygonMode = false;
         }
-        showMsg(excludeMode ? "🚫 除外エリアモード" : "通常モード");
+        updateModeLabel();
+        showMsg(excludeMode ? "🚫 矩形除外モード" : "通常モード");
       }
       function togglePolygonMode() {
         polygonMode = !polygonMode;
@@ -1835,6 +1859,7 @@
         if (polygonMode) {
           currentPolygon = [];
         }
+        updateModeLabel();
         showMsg(polygonMode ? "🔺 ポリゴン除外モード" : "通常モード");
       }
       function toggleDupFixMode() {
@@ -1848,10 +1873,11 @@
           ? "flex"
           : "none";
         const btn = document.getElementById("dupFixBtn");
-        if (btn) btn.classList.toggle("dupFixOn", dupFixMode);
+        if (btn) btn.classList.toggle("modeOn", dupFixMode);
+        updateModeLabel();
         showMsg(
           dupFixMode
-            ? "🔗 重複修正モード：マーカーをタップで青⇔灰色"
+            ? "✏️ 重複を直すモード：マーカーをタップで青⇔灰色"
             : "通常モード",
           dupFixMode ? 0 : undefined,
         );
@@ -1883,6 +1909,7 @@
          */
         setMobileToolbarOpen(true);
 
+        updateModeLabel();
         showMsg("🔺 ポリゴン除外モード", 0);
 
         draw();
@@ -1909,6 +1936,7 @@
         setMobileMode("normal");
         closeMobileToolbar();
 
+        updateModeLabel();
         showMsg("通常モード");
 
         draw();
@@ -3915,7 +3943,7 @@
           "🔗 重複" + toFlag.length + "本を除きました（合計" +
             beforeTotal + "本→" + afterTotal + "本）" +
             (toFlag.length
-              ? "。直すときは「🔗重複修正」で青⇔灰色を切り替えられます"
+              ? "。直すときは「🔗重複」→「✏️重複を直す」で青⇔灰色を切り替えられます"
               : ""),
           8000,
         );
@@ -5057,7 +5085,7 @@
                 (checkN
                   ? "橙色の要確認から見てください。"
                   : "") +
-                "直すときは「🔗重複修正」で青⇔灰色を切り替えられます",
+                "直すときは「🔗重複」→「✏️重複を直す」で青⇔灰色を切り替えられます",
               10000,
             );
           } else if (session) {
@@ -5914,83 +5942,7 @@
         return kept;
       }
 
-      function median(values) {
-        if (!values.length) return 0;
-        const sorted = [...values].sort((a, b) => a - b);
-        const mid = Math.floor(sorted.length / 2);
-        return sorted.length % 2
-          ? sorted[mid]
-          : (sorted[mid - 1] + sorted[mid]) / 2;
-      }
-
-      function percentile(values, q) {
-        if (!values.length) return 0;
-        const sorted = [...values].sort((a, b) => a - b);
-        const idx = Math.min(
-          sorted.length - 1,
-          Math.max(0, Math.round(q * (sorted.length - 1))),
-        );
-        return sorted[idx];
-      }
-
-      /*
-       * 1回目の検出から、丸太が集まっている範囲（ROI）を推定する。
-       * 近くに仲間が少ない検出（空の枝などへの誤検出）は範囲決めから外す。
-       * 範囲が写真全体に近い場合は、切り取る意味がないので null を返す。
-       */
-      function estimateRoi(candidates, imgW, imgH) {
-        if (candidates.length < 8) return null;
-
-        const diameter =
-          median(candidates.map((p) => (p.w + p.h) / 2)) || 1;
-        const radius = Math.max(diameter * 3, Math.min(imgW, imgH) * 0.06);
-        const core = candidates.filter(
-          (p) =>
-            candidates.filter(
-              (q) => q !== p && Math.hypot(q.x - p.x, q.y - p.y) <= radius,
-            ).length >= 3,
-        );
-        const points =
-          core.length >= Math.max(8, candidates.length * 0.5)
-            ? core
-            : candidates;
-
-        const xs = points.map((p) => p.x);
-        const ys = points.map((p) => p.y);
-        const x1 = percentile(xs, 0.02);
-        const x2 = percentile(xs, 0.98);
-        const y1 = percentile(ys, 0.02);
-        const y2 = percentile(ys, 0.98);
-        const marginX = Math.max(diameter * 1.5, (x2 - x1) * 0.1);
-        const marginTop = Math.max(diameter * 1.5, (y2 - y1) * 0.12);
-        const marginBottom = marginTop;
-
-        const roi = {
-          x: Math.max(0, x1 - marginX),
-          y: Math.max(0, y1 - marginTop),
-        };
-        roi.w = Math.min(imgW, x2 + marginX) - roi.x;
-        roi.h = Math.min(imgH, y2 + marginBottom) - roi.y;
-
-        if (roi.w < diameter * 3 || roi.h < diameter * 3) return null;
-        if (roi.w >= imgW * 0.94 && roi.h >= imgH * 0.94) return null;
-        return roi;
-      }
-
-      /*
-       * 横長のROIは、重なりを持たせた左右2枚に分ける。
-       * 1枚あたりの木口が大きく写るので、小さい木口の見落としを減らす狙い。
-       */
-      function splitRoi(roi) {
-        if (roi.w / roi.h < 1.2) return [roi];
-        const tileW = roi.w * 0.58;
-        return [
-          { x: roi.x, y: roi.y, w: tileW, h: roi.h },
-          { x: roi.x + roi.w - tileW, y: roi.y, w: tileW, h: roi.h },
-        ];
-      }
-
-      async function testInference(useRoi = false) {
+      async function testInference() {
         if (inferenceRunning) return; // 連打対策
         if (!session) {
           alert("AIモデル読込中です。ちょっと待ってね！");
@@ -6008,56 +5960,14 @@
 
         const backupPts = photos[current].pts ? [...photos[current].pts] : [];
         inferenceRunning = true;
-        showMsg(useRoi ? "🎯 AI解析中（1/2：全体）..." : "🤖 AI解析中...", 0);
+        showMsg("🤖 AI解析中...", 0);
 
         try {
           // 「解析中」の表示を先に描画させる
           await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
-          let firstPts = applyNms(await runDetection());
-          let finalPts = firstPts;
-          let resultMsg = `✅ ${firstPts.length}本検出`;
-
-          if (useRoi) {
-            const roi = estimateRoi(
-              firstPts,
-              img.naturalWidth || img.width,
-              img.naturalHeight || img.height,
-            );
-
-            if (!roi) {
-              resultMsg = `✅ ${firstPts.length}本検出（範囲が全体に近いため通常検出）`;
-            } else {
-              const tiles = splitRoi(roi);
-              const roiCandidates = [];
-              for (let t = 0; t < tiles.length; t++) {
-                showMsg(
-                  `🎯 AI解析中（2/2：拡大 ${t + 1}/${tiles.length}）...`,
-                  0,
-                );
-                await new Promise((r) =>
-                  requestAnimationFrame(() => setTimeout(r, 0)),
-                );
-                // 拡大推論は誤検出も増えるため、信頼度の下限を30%にする
-                const roiConf = Math.max(confThreshold.value / 100, 0.3);
-                roiCandidates.push(
-                  ...(await runDetection(tiles[t], roiConf)),
-                );
-              }
-              const roiPts = applyNms(roiCandidates);
-
-              /*
-               * 拡大推論が極端に少ない場合は、見た目の変化で
-               * モデルが合わなかった可能性があるので全体の結果を残す。
-               */
-              if (roiPts.length >= firstPts.length * 0.5) {
-                finalPts = roiPts;
-                resultMsg = `🎯 高精度検出：${firstPts.length}本 → ${roiPts.length}本`;
-              } else {
-                resultMsg = `✅ ${firstPts.length}本検出（拡大推論が不安定なため通常検出）`;
-              }
-            }
-          }
+          const finalPts = applyNms(await runDetection());
+          let resultMsg = `✅ ${finalPts.length}本検出`;
 
           const lowConfCount = finalPts.filter(
             (p) => p.conf != null && p.conf < LOW_CONF_THRESHOLD,
