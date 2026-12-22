@@ -794,7 +794,7 @@
       @media (pointer: coarse) {
         #resultBar { border-bottom: 1px solid #aaa; margin-bottom: 3px; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
         #resultBar #zoom { display: none; }
-        #resultBar #photoCount, #resultBar #count { display: inline; font-size: 15px; }
+        #resultBar #photoCount, #resultBar #count { display: none; }
         #modeLabel { position: fixed; top: 10px; right: 10px; z-index: 10000; margin: 0; }
         #mobileToolbar button { font-size: 14px; padding: 4px 1px; }
         #mobileToolbar button .flowIcon { font-size: 19px; display: block; }
@@ -1440,7 +1440,7 @@
         <button  onclick="testInference(); closeMobileToolbar();"><span class="flowIcon">🤖</span>自動検出</button>
         <button id="mobileExcludeBtn" onclick="toggleMobileExclude()"><span class="flowIcon">🚫</span>除外範囲</button>
         <button id="mobileDupFixBtn" onclick="toggleMobileDup()"><span class="flowIcon">🔗</span>重複</button>
-        <button  onclick="createPanorama(); closeMobileToolbar();"><span class="flowIcon">🖼</span>パノラマ</button>
+        <button  onclick="panoramaButton(); closeMobileToolbar();"><span class="flowIcon">🖼</span>パノラマ</button>
         <button  onclick="saveProject(); closeMobileToolbar();"><span class="flowIcon">💾</span>保存</button>
         <button onclick="toggleMobileOther()"><span class="flowIcon">…</span>その他</button>
         <button  onclick="nextPhoto(); closeMobileToolbar();"><span class="flowIcon">➡️</span>次へ</button>
