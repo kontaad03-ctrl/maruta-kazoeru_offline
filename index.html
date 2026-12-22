@@ -1849,7 +1849,7 @@
           polygonMode = false;
         }
         updateModeLabel();
-        showMsg(excludeMode ? "🚫 矩形除外モード" : "通常モード");
+        showMsg(excludeMode ? "🚫 矩形除外モード：除外したい範囲を指でドラッグしてください" : "通常モード", excludeMode ? 0 : undefined);
       }
       function togglePolygonMode() {
         polygonMode = !polygonMode;
@@ -2660,6 +2660,15 @@
            * preventDefaultしない。
            */
           if (event.touches.length === 1) {
+            if (excludeMode && photos.length) {
+              event.preventDefault();
+              selecting = true;
+              selectStart = touchImagePosition(event.touches[0]);
+              selectEnd = selectStart;
+              ignoreMouseUntil = Date.now() + 700;
+              draw();
+              return;
+            }
             singleTouchStartX = event.touches[0].clientX;
 
             singleTouchStartY = event.touches[0].clientY;
@@ -2748,6 +2757,13 @@
            * preventDefaultしない。
            */
           if (event.touches.length === 1) {
+            if (excludeMode && selecting) {
+              event.preventDefault();
+              selectEnd = touchImagePosition(event.touches[0]);
+              ignoreMouseUntil = Date.now() + 700;
+              draw();
+              return;
+            }
             if (touchDragIdx >= 0) {
               event.preventDefault();
               const p = touchImagePosition(event.touches[0]);
@@ -2950,6 +2966,22 @@
         draw();
       }
 
+      cv.addEventListener("touchend", (event) => {
+        if (excludeMode && selecting) {
+          event.preventDefault();
+          selecting = false;
+          if (event.changedTouches.length) selectEnd = touchImagePosition(event.changedTouches[0]);
+          const w = Math.abs(selectEnd.x - selectStart.x);
+          const h = Math.abs(selectEnd.y - selectStart.y);
+          if (w > 5 && h > 5) {
+            excludeRects.push({ x: Math.min(selectStart.x, selectEnd.x), y: Math.min(selectStart.y, selectEnd.y), w, h });
+            photos[current].excludeRects = excludeRects;
+            showMsg("矩形除外を追加しました。続けてドラッグできます。終わるときは除外範囲ボタンで通常モードに戻してください。");
+          }
+          ignoreMouseUntil = Date.now() + 700;
+          draw();
+        }
+      }, { passive: false });
       cv.addEventListener("touchend", finishPinchZoom, {
         passive: false,
       });
