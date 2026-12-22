@@ -886,7 +886,7 @@
             <button onclick="closeMenus(); toggleDupFixMode()">✏️ 重複を直す</button>
           </span>
         </span>
-        <button onclick="createPanorama()">🖼 パノラマ作成</button>
+        <button onclick="panoramaButton()">🖼 パノラマ作成</button>
         <span class="flowSep"></span>
         <button onclick="undoLast()">↩ 元に戻す</button>
         <button class="primary" onclick="saveProject()">💾 保存</button>
@@ -2084,10 +2084,34 @@
         renderTabs();
         if (photos.length) switchTab(0);
       }
+      function isHiddenPhoto(photo) {
+        return !!photo.usedInPanorama && photos.some((q) => q.isPanorama);
+      }
+      function visibleIndices() {
+        return photos.map((photo, i) => i).filter((i) => !isHiddenPhoto(photos[i]));
+      }
+      function panoramaButton() {
+        const photo = photos[current];
+        if (photo && photo.isPanorama) {
+          if (!confirm("このパノラマを解除します。パノラマ写真は削除され、元の写真が表示されます。よろしいですか？")) return;
+          const names = photo.sourceNames || [];
+          photos.forEach((q) => {
+            if (q.usedInPanorama && (!names.length || names.includes(q.name))) q.usedInPanorama = false;
+          });
+          photos.splice(current, 1);
+          const vis = visibleIndices();
+          if (vis.length) switchTab(vis[0]);
+          else { current = 0; pts = []; draw(); }
+          showMsg("パノラマを解除し、元の写真を表示しました。");
+          return;
+        }
+        createPanorama();
+      }
       function renderTabs() {
         tabs.innerHTML = "";
 
         photos.forEach((p, i) => {
+          if (isHiddenPhoto(p)) return;
           let b = document.createElement("button");
 
           if (i === current) {
@@ -2148,14 +2172,14 @@
         draw();
       }
       function prevPhoto() {
-        if (current > 0) {
-          switchTab(current - 1);
-        }
+        const vis = visibleIndices();
+        const pos = vis.indexOf(current);
+        if (pos > 0) switchTab(vis[pos - 1]);
       }
       function nextPhoto() {
-        if (current < photos.length - 1) {
-          switchTab(current + 1);
-        }
+        const vis = visibleIndices();
+        const pos = vis.indexOf(current);
+        if (pos >= 0 && pos < vis.length - 1) switchTab(vis[pos + 1]);
       }
       function draw() {
         ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -2291,9 +2315,9 @@
           const total = totalActiveCount();
           document.getElementById("photoIndex").textContent =
             "📷 " +
-            (current + 1) +
+            (visibleIndices().indexOf(current) + 1) +
             " / " +
-            photos.length +
+            visibleIndices().length +
             "　この写真：" +
             (pts.length - dupHere) +
             "本　総計：" +
@@ -3079,6 +3103,7 @@
 
               isPanorama: !!photo.isPanorama,
               usedInPanorama: !!photo.usedInPanorama,
+              sourceNames: photo.sourceNames || [],
             };
           });
 
@@ -3169,6 +3194,7 @@
             excludePolygons: p.excludePolygons,
             isPanorama: !!p.isPanorama,
             usedInPanorama: !!p.usedInPanorama,
+            sourceNames: p.sourceNames || [],
           });
         }
         confThreshold.value = projectData.confidence;
@@ -5069,6 +5095,7 @@
             excludeRects: [],
             excludePolygons: [],
             isPanorama: true,
+            sourceNames: sources.map((photo) => photo.name),
           };
           sources.forEach((photo) => { photo.usedInPanorama = true; });
           photos.push(panoPhoto);
