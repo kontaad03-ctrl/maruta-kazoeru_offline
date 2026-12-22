@@ -867,6 +867,7 @@
           <span class="dropMenu" id="dupMenu">
             <button onclick="closeMenus(); openDedupeDialog()">🔗 重複を除く</button>
             <button onclick="closeMenus(); toggleDupFixMode()">✏️ 重複を直す</button>
+            <button class="grayToggleBtn" onclick="closeMenus(); toggleGrayMarkers()">👁 灰色マーカーを表示</button>
           </span>
         </span>
         <button onclick="panoramaButton()">🖼 パノラマ作成</button>
@@ -1399,6 +1400,7 @@
     <div id="mobileDupPanel">
       <button onclick="closeMobilePanels(); openDedupeDialog(); closeMobileToolbar();">🔗 重複を除く</button>
       <button onclick="closeMobilePanels(); toggleDupFixMode(); closeMobileToolbar();">✏️ 重複を直す</button>
+      <button class="grayToggleBtn" onclick="closeMobilePanels(); toggleGrayMarkers(); closeMobileToolbar();">👁 灰色マーカーを表示</button>
     </div>
     <div id="mobileOtherPanel">
       <button onclick="closeMobilePanels(); document.getElementById('projectFile').click(); closeMobileToolbar();">📂 プロジェクトを開く</button>
@@ -1506,6 +1508,7 @@
       let dedupeTap = null;
       // 重複修正モード（青⇔灰色をタップで切り替える。通常の移動・削除と競合しないよう明示モードにする）
       let dupFixMode = false;
+      let showGrayMarkers = false;
 
       function activeCount(photo) {
         return photo.pts.filter((q) => !q.dup).length;
@@ -1872,6 +1875,14 @@
         showMsg("そこに除外範囲はありません。消したい範囲の中をタップしてください。");
         return false;
       }
+      function toggleGrayMarkers() {
+        showGrayMarkers = !showGrayMarkers;
+        document.querySelectorAll(".grayToggleBtn").forEach((b) => {
+          b.textContent = showGrayMarkers ? "👁 灰色マーカーを隠す" : "👁 灰色マーカーを表示";
+        });
+        showMsg(showGrayMarkers ? "灰色マーカー（重複）を表示しています。" : "灰色マーカー（重複）を隠しました。");
+        draw();
+      }
       function toggleDupFixMode() {
         dupFixMode = !dupFixMode;
         if (dupFixMode) {
@@ -2209,6 +2220,7 @@
         }
         let ns = +nsize.value;
         (dedupeTap ? [] : pts).forEach((p, i) => {
+          if (p.dup && !showGrayMarkers && !dupFixMode) return;
           const lowConf = isCheckMarker(p);
           ctx.strokeStyle =
             i === selected ? "orange" : p.dup ? "#757575" : lowConf ? "#e65100" : p.border;
