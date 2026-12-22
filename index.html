@@ -3311,6 +3311,7 @@
         let total = 0;
         let totalDup = 0;
         photos.forEach((p) => {
+          if (isHiddenPhoto(p)) return;
           rows.push(p.name + "," + activeCount(p) + "," + dupCount(p));
           total += activeCount(p);
           totalDup += dupCount(p);
