@@ -2188,7 +2188,7 @@
         cv.height = img.height;
         if (isMobile) {
           document.getElementById("photoIndex").textContent =
-            "📷 " + (current + 1) + " / " + photos.length;
+            "📷 " + (visibleIndices().indexOf(current) + 1) + " / " + visibleIndices().length;
         }
         draw();
       }
@@ -3267,7 +3267,8 @@
         updateNmsLabel();
         renderTabs();
         if (photos.length) {
-          switchTab(0);
+          const vis = visibleIndices();
+          switchTab(vis.length ? vis[0] : 0);
         }
       }
       async function loadProject(event) {
