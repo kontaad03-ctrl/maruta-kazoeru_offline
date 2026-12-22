@@ -3479,7 +3479,10 @@
           )
         )
           return null;
-        const suspiciousByPhoto = photos.map((photo) =>
+        // パノラマは合成画像のため学習データに入れない（元写真側を入れる）
+        const targetPhotos = photos.filter((photo) => !photo.isPanorama);
+        if (!targetPhotos.length) return null;
+        const suspiciousByPhoto = targetPhotos.map((photo) =>
           findSuspiciousMarkers(photo),
         );
         const suspiciousTotal = suspiciousByPhoto.reduce(
@@ -3499,8 +3502,8 @@
         let totalLabels = 0;
         let excludedLabels = 0;
         const usedNames = new Set();
-        for (let i = 0; i < photos.length; i++) {
-          const photo = photos[i];
+        for (let i = 0; i < targetPhotos.length; i++) {
+          const photo = targetPhotos[i];
           const scale = Math.min(
             1,
             maxLongSide / Math.max(photo.img.width, photo.img.height),
@@ -3575,7 +3578,7 @@
           name: "README.txt",
           data:
             "マルタ・カゾエール 学習データ\n" +
-            `写真: ${photos.length}枚 / ラベル: ${totalLabels}件\n` +
+            `写真: ${targetPhotos.length}枚 / ラベル: ${totalLabels}件\n` +
             `書き出し日時: ${new Date().toLocaleString("ja-JP")}\n\n` +
             "YOLO形式（class cx cy w h、正規化座標）。クラス0 = Log-Counter。\n" +
             "除外範囲は灰色で塗りつぶしてあります。\n" +
@@ -3588,7 +3591,7 @@
         });
         return {
           blob: createZipBlob(files),
-          photoCount: photos.length,
+          photoCount: targetPhotos.length,
           totalLabels,
           excludedLabels,
         };
