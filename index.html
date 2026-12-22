@@ -512,7 +512,7 @@
           width: 100%;
 
           margin: 0 0 3px;
-          padding: 6px 64px;
+          padding: 6px 8px;
 
           overflow: hidden;
           text-overflow: ellipsis;
@@ -792,8 +792,9 @@
       #mobileOtherPanel button.danger { color: #b71c1c; font-weight: bold; margin-top: 16px; }
 
       @media (pointer: coarse) {
-        #resultBar { border-bottom: 1px solid #aaa; margin-bottom: 3px; padding: 0; }
-        #resultBar #photoCount, #resultBar #count, #resultBar #zoom { display: none; }
+        #resultBar { border-bottom: 1px solid #aaa; margin-bottom: 3px; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
+        #resultBar #zoom { display: none; }
+        #resultBar #photoCount, #resultBar #count { display: inline; font-size: 15px; }
         #modeLabel { position: fixed; top: 10px; right: 10px; z-index: 10000; margin: 0; }
         #mobileToolbar button { font-size: 14px; padding: 4px 1px; }
         #mobileToolbar button .flowIcon { font-size: 19px; display: block; }
