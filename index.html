@@ -877,6 +877,7 @@
           <span class="dropMenu" id="excludeMenu">
             <button onclick="closeMenus(); toggleExcludeMode()">▭ 矩形除外</button>
             <button onclick="closeMenus(); togglePolygonMode()">🔺 ポリゴン除外</button>
+            <button onclick="closeMenus(); toggleExcludeDeleteMode()">🗑 除外範囲を削除</button>
           </span>
         </span>
         <span class="menuWrap">
@@ -1416,6 +1417,7 @@
     <div id="mobileExcludePanel">
       <button onclick="closeMobilePanels(); toggleExcludeMode(); closeMobileToolbar();">▭ 矩形除外</button>
       <button onclick="closeMobilePanels(); startPolygonMode();">🔺 ポリゴン除外</button>
+      <button onclick="closeMobilePanels(); toggleExcludeDeleteMode(); closeMobileToolbar();">🗑 除外範囲を削除</button>
     </div>
     <div id="mobileDupPanel">
       <button onclick="closeMobilePanels(); openDedupeDialog(); closeMobileToolbar();">🔗 重複を除く</button>
@@ -1508,6 +1510,7 @@
       let selectStart = null;
       let selectEnd = null;
       let excludeMode = false;
+      let excludeDeleteMode = false;
       let excludeRects = [];
 
       let polygonMode = false;
@@ -1833,13 +1836,13 @@
       function updateModeLabel() {
         const label = document.getElementById("modeLabel");
         if (!label) return;
-        const mode = dupFixMode ? "重複を直す" : polygonMode ? "ポリゴン除外" : excludeMode ? "矩形除外" : "通常";
+        const mode = dupFixMode ? "重複を直す" : polygonMode ? "ポリゴン除外" : excludeMode ? "矩形除外" : excludeDeleteMode ? "除外範囲を削除" : "通常";
         label.textContent = "モード：" + mode;
         label.classList.toggle("modeOn", mode !== "通常");
         const ex = document.getElementById("excludeBtn");
-        if (ex) ex.classList.toggle("modeOn", excludeMode || polygonMode);
+        if (ex) ex.classList.toggle("modeOn", excludeMode || polygonMode || excludeDeleteMode);
         const mex = document.getElementById("mobileExcludeBtn");
-        if (mex) mex.classList.toggle("modeOn", excludeMode || polygonMode);
+        if (mex) mex.classList.toggle("modeOn", excludeMode || polygonMode || excludeDeleteMode);
         const mdf = document.getElementById("mobileDupFixBtn");
         if (mdf) mdf.classList.toggle("modeOn", dupFixMode);
       }
@@ -1847,6 +1850,7 @@
         excludeMode = !excludeMode;
         if (excludeMode) {
           polygonMode = false;
+          excludeDeleteMode = false;
         }
         updateModeLabel();
         showMsg(excludeMode ? "🚫 矩形除外モード：除外したい範囲を指でドラッグしてください" : "通常モード", excludeMode ? 0 : undefined);
@@ -1855,6 +1859,7 @@
         polygonMode = !polygonMode;
         if (polygonMode) {
           excludeMode = false;
+          excludeDeleteMode = false;
         }
         setMobileMode(polygonMode ? "polygon" : "normal");
         if (polygonMode) {
@@ -1863,10 +1868,45 @@
         updateModeLabel();
         showMsg(polygonMode ? "🔺 ポリゴン除外モード" : "通常モード");
       }
+      function toggleExcludeDeleteMode() {
+        excludeDeleteMode = !excludeDeleteMode;
+        if (excludeDeleteMode) {
+          excludeMode = false;
+          polygonMode = false;
+          currentPolygon = [];
+          setMobileMode("normal");
+        }
+        updateModeLabel();
+        showMsg(excludeDeleteMode ? "🗑 除外範囲を削除：消したい除外範囲をタップしてください" : "通常モード", excludeDeleteMode ? 0 : undefined);
+      }
+      function deleteExcludeAt(p) {
+        for (let i = excludeRects.length - 1; i >= 0; i--) {
+          const r = excludeRects[i];
+          if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) {
+            excludeRects.splice(i, 1);
+            photos[current].excludeRects = excludeRects;
+            showMsg("矩形除外を削除しました。続けてタップできます。");
+            draw();
+            return true;
+          }
+        }
+        for (let i = excludePolygons.length - 1; i >= 0; i--) {
+          if (pointInPolygon(p, excludePolygons[i])) {
+            excludePolygons.splice(i, 1);
+            photos[current].excludePolygons = excludePolygons;
+            showMsg("ポリゴン除外を削除しました。続けてタップできます。");
+            draw();
+            return true;
+          }
+        }
+        showMsg("そこに除外範囲はありません。消したい範囲の中をタップしてください。");
+        return false;
+      }
       function toggleDupFixMode() {
         dupFixMode = !dupFixMode;
         if (dupFixMode) {
           excludeMode = false;
+          excludeDeleteMode = false;
           polygonMode = false;
           currentPolygon = [];
         }
@@ -2469,6 +2509,10 @@
           }
           return;
         }
+        if (excludeDeleteMode && e.button === 0) {
+          deleteExcludeAt(pos(e));
+          return;
+        }
         if (polygonMode) {
           return;
         }
@@ -2660,6 +2704,12 @@
            * preventDefaultしない。
            */
           if (event.touches.length === 1) {
+            if (excludeDeleteMode && photos.length) {
+              event.preventDefault();
+              deleteExcludeAt(touchImagePosition(event.touches[0]));
+              ignoreMouseUntil = Date.now() + 700;
+              return;
+            }
             if (excludeMode && photos.length) {
               event.preventDefault();
               selecting = true;
@@ -2973,17 +3023,7 @@
           if (event.changedTouches.length) selectEnd = touchImagePosition(event.changedTouches[0]);
           const w = Math.abs(selectEnd.x - selectStart.x);
           const h = Math.abs(selectEnd.y - selectStart.y);
-          if (w <= 5 && h <= 5) {
-            for (let i = excludeRects.length - 1; i >= 0; i--) {
-              const r = excludeRects[i];
-              if (selectEnd.x >= r.x && selectEnd.x <= r.x + r.w && selectEnd.y >= r.y && selectEnd.y <= r.y + r.h) {
-                excludeRects.splice(i, 1);
-                photos[current].excludeRects = excludeRects;
-                showMsg("矩形除外を削除しました。");
-                break;
-              }
-            }
-          } else if (w > 5 && h > 5) {
+          if (w > 5 && h > 5) {
             excludeRects.push({ x: Math.min(selectStart.x, selectEnd.x), y: Math.min(selectStart.y, selectEnd.y), w, h });
             photos[current].excludeRects = excludeRects;
             showMsg("矩形除外を追加しました。続けてドラッグできます。終わるときは除外範囲ボタンで通常モードに戻してください。");
