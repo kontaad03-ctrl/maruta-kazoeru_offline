@@ -2973,7 +2973,17 @@
           if (event.changedTouches.length) selectEnd = touchImagePosition(event.changedTouches[0]);
           const w = Math.abs(selectEnd.x - selectStart.x);
           const h = Math.abs(selectEnd.y - selectStart.y);
-          if (w > 5 && h > 5) {
+          if (w <= 5 && h <= 5) {
+            for (let i = excludeRects.length - 1; i >= 0; i--) {
+              const r = excludeRects[i];
+              if (selectEnd.x >= r.x && selectEnd.x <= r.x + r.w && selectEnd.y >= r.y && selectEnd.y <= r.y + r.h) {
+                excludeRects.splice(i, 1);
+                photos[current].excludeRects = excludeRects;
+                showMsg("矩形除外を削除しました。");
+                break;
+              }
+            }
+          } else if (w > 5 && h > 5) {
             excludeRects.push({ x: Math.min(selectStart.x, selectEnd.x), y: Math.min(selectStart.y, selectEnd.y), w, h });
             photos[current].excludeRects = excludeRects;
             showMsg("矩形除外を追加しました。続けてドラッグできます。終わるときは除外範囲ボタンで通常モードに戻してください。");
